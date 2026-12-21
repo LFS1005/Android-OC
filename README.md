@@ -1,24 +1,27 @@
 # Android-OC
 
-A lean Android client for OpenCode (Flutter): remote or local Ubuntu container runtime, liquid-glass UI, interactive PTY terminal, custom background, and background permission guidance.
+Android-OC 是一款掌上 Agent 工具。
 
-## Build
+基于 OpenCode 作为 Agent 本体基座，重新开发并深度适配手机等便携设备的完整工具。围绕触屏交互、移动网络、后台保活和便携场景重新设计，让完整的 Agent 工作流装进口袋。
 
-```bash
-flutter pub get
-flutter build apk --release --target-platform android-arm64
-```
+## 实机界面
 
-Requirements:
-- Flutter (Dart ^3.12.2), Android SDK, arm64 device
-- `android/app/src/main/assets/runtime/rootfs.pak` (Ubuntu arm64 rootfs archive, ~103 MB) is excluded from Git because it exceeds GitHub's file size limit. Provide it in the build environment before building.
-- `android/app/src/main/jniLibs/arm64-v8a/*.so` contains the proot runtime binaries.
+<p align="center">
+  <a href="docs/screenshots/25-40-50.jpg"><img src="docs/screenshots/25-40-50.jpg" width="360" alt="Android-OC 实机界面 1"></a>
+  <a href="docs/screenshots/25-48-03.jpg"><img src="docs/screenshots/25-48-03.jpg" width="360" alt="Android-OC 实机界面 2"></a>
+  <br>
+  <a href="docs/screenshots/26-09-00.jpg"><img src="docs/screenshots/26-09-00.jpg" width="360" alt="Android-OC 实机界面 3"></a>
+  <a href="docs/screenshots/26-19-20.jpg"><img src="docs/screenshots/26-19-20.jpg" width="360" alt="Android-OC 实机界面 4"></a>
+  <br>
+  <a href="docs/screenshots/28-39-71.jpg"><img src="docs/screenshots/28-39-71.jpg" width="360" alt="Android-OC 实机界面 5"></a>
+  <a href="docs/screenshots/28-42-49.jpg"><img src="docs/screenshots/28-42-49.jpg" width="360" alt="Android-OC 实机界面 6"></a>
+  <br>
+  <a href="docs/screenshots/29-39-24.jpg"><img src="docs/screenshots/29-39-24.jpg" width="360" alt="Android-OC 实机界面 7"></a>
+  <a href="docs/screenshots/29-48-09.jpg"><img src="docs/screenshots/29-48-09.jpg" width="360" alt="Android-OC 实机界面 8"></a>
+</p>
 
-## Features
+## 启动动画
 
-- Connect to a remote OpenCode server or start a local proot Ubuntu container
-- Server-sent events with reconnect/resync
-- Interactive xterm/PTY terminal with shortcut keys
-- Background permission guide (notifications, battery optimization, vendor settings)
-- Foreground keep-alive service
-- Liquid-glass UI, haptic feedback, Inter launch animation
+<p align="center">
+  <img src="docs/launch_splash_landscape.gif" width="720" alt="Android-OC 启动动画">
+</p>
