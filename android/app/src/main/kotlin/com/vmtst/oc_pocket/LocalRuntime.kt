@@ -1,0 +1,524 @@
+package com.vmtst.oc_pocket
+
+import android.content.Context
+import android.os.Build
+import android.system.Os
+import android.util.Log
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.nio.file.attribute.PosixFilePermission
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+
+class LocalRuntime(
+    private val context: Context,
+    private val emitLog: (String) -> Unit,
+    private val emitTerminal: (String) -> Unit = {},
+) {
+    companion object {
+        const val PORT = 4097
+        private const val ROOTFS_VERSION = "oc-pocket-rootfs-v1"
+        private const val ASSET_PATH = "runtime/rootfs.pak"
+        private const val MAX_LOG_LINES = 800
+    }
+
+    @Volatile private var phase: String = "idle"
+    @Volatile private var message: String = ""
+    @Volatile private var error: String? = null
+    @Volatile private var process: Process? = null
+    @Volatile private var stopping = false
+    @Volatile private var healthChecks = 0
+    @Volatile private var lastHealthError = ""
+    @Volatile private var startedAt = 0L
+    @Volatile private var extractedCount = 0
+    @Volatile private var terminalProcess: Process? = null
+    @Volatile private var terminalRun = 0
+
+    private val baseDir = File(context.filesDir, "runtime")
+    private val rootfsDir = File(baseDir, "rootfs")
+    private val tmpDir = File(baseDir, "tmp")
+    private val worker = Executors.newSingleThreadExecutor()
+    private val logBuffer = ArrayDeque<String>()
+    private val logLock = Any()
+    private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+    private val nativeLibDir: File get() = File(context.applicationInfo.nativeLibraryDir)
+    private val prootFile: File get() = File(nativeLibDir, "libproot.so")
+    private val loaderFile: File get() = File(nativeLibDir, "libproot_loader.so")
+
+    fun status(): Map<String, Any> = mapOf(
+        "phase" to phase,
+        "message" to message,
+        "port" to PORT,
+        "error" to (error ?: ""),
+        "rootfsReady" to (File(rootfsDir, ".oc_pocket_rootfs").exists() && File(rootfsDir, "usr/local/bin/opencode").exists()),
+    )
+
+    fun diagnostics(): Map<String, Any> {
+        val p = process
+        val assetList = try {
+            context.assets.list("runtime")?.toList() ?: emptyList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val marker = File(rootfsDir, ".oc_pocket_rootfs")
+        val logs = synchronized(logLock) { logBuffer.toList() }
+        val map = linkedMapOf<String, Any>(
+            "phase" to phase,
+            "message" to message,
+            "error" to (error ?: ""),
+            "port" to PORT,
+            "pid" to pidOf(p),
+            "alive" to (p?.isAlive ?: false),
+            "stopping" to stopping,
+            "startedAt" to startedAt,
+            "uptimeSec" to if (startedAt > 0) (System.currentTimeMillis() - startedAt) / 1000 else 0,
+            "healthChecks" to healthChecks,
+            "lastHealthError" to lastHealthError,
+            "extractedCount" to extractedCount,
+            "abi" to Build.SUPPORTED_ABIS.joinToString(","),
+            "nativeLibDir" to nativeLibDir.absolutePath,
+            "prootPresent" to prootFile.exists(),
+            "loaderPresent" to loaderFile.exists(),
+            "nativeLibs" to (nativeLibDir.list()?.filter { it.startsWith("libproot") || it.startsWith("libtalloc") || it.startsWith("libandroid-shmem") } ?: emptyList()),
+            "assetsRuntime" to assetList.joinToString(","),
+            "rootfsDir" to rootfsDir.absolutePath,
+            "rootfsMarker" to (if (marker.exists()) marker.readText().trim() else "missing"),
+            "rootfsOpencode" to File(rootfsDir, "usr/local/bin/opencode").exists(),
+            "logs" to logs,
+        )
+        return map
+    }
+
+    fun start() {
+        if (phase == "extracting" || phase == "starting" || phase == "ready") {
+            log("start() ignored, phase=$phase")
+            return
+        }
+        log("start() requested, abi=${Build.SUPPORTED_ABIS.joinToString()}")
+        if (!Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a")) {
+            phase = "failed"
+            message = "不支持的设备架构"
+            error = "本机容器仅支持 arm64 设备（当前: ${Build.SUPPORTED_ABIS.joinToString()}）"
+            log("start() failed: $error")
+            return
+        }
+        if (!prootFile.exists()) {
+            phase = "failed"
+            message = "缺少运行组件"
+            error = "未找到 proot 运行库：${prootFile.absolutePath}"
+            log("start() failed: $error")
+            return
+        }
+        if (!loaderFile.exists()) {
+            phase = "failed"
+            message = "缺少运行组件"
+            error = "未找到 proot loader：${loaderFile.absolutePath}"
+            log("start() failed: $error")
+            return
+        }
+        stopping = false
+        error = null
+        startedAt = System.currentTimeMillis()
+        healthChecks = 0
+        lastHealthError = ""
+        phase = "extracting"
+        message = "正在准备容器"
+        log("start() accepted, baseDir=${baseDir.absolutePath}, nativeLibDir=${nativeLibDir.absolutePath}")
+        worker.execute {
+            try {
+                prepare()
+                launch()
+            } catch (t: Throwable) {
+                log("FATAL prepare/launch: ${t.javaClass.name}: ${t.message}")
+                log(t.stackTraceToString())
+                phase = "failed"
+                message = "容器启动失败"
+                error = t.message ?: t.javaClass.simpleName
+            }
+        }
+    }
+
+    fun stop() {
+        log("stop() requested, phase=$phase")
+        stopping = true
+        OcKeepAliveService.stop(context)
+        val p = process
+        process = null
+        worker.execute {
+            try {
+                val pid = pidOf(p)
+                p?.destroy()
+                if (pid > 0) {
+                    try {
+                        Os.kill(pid, 9)
+                    } catch (t: Throwable) {
+                        log("Os.kill($pid) failed: ${t.message}")
+                    }
+                }
+                log("process destroyed, pid=$pid")
+            } catch (t: Throwable) {
+                log("stop() error: ${t.message}")
+            }
+            if (phase != "failed") {
+                phase = "stopped"
+                message = "容器已停止"
+            }
+            log("容器已停止")
+        }
+    }
+
+    private fun pidOf(p: Process?): Int {
+        if (p == null) return -1
+        return try {
+            val f = p.javaClass.getDeclaredField("pid")
+            f.isAccessible = true
+            (f.get(p) as? Number)?.toInt() ?: -1
+        } catch (_: Throwable) {
+            -1
+        }
+    }
+
+    fun exec(command: String) {
+        if (!File(rootfsDir, ".oc_pocket_rootfs").exists()) {
+            emitTerminal("0:line:容器尚未初始化，请先启动本机容器")
+            emitTerminal("0:exit:1")
+            return
+        }
+        terminalProcess?.destroy()
+        val run = ++terminalRun
+        Thread({
+            try {
+                val cmd = listOf(
+                    prootFile.absolutePath,
+                    "--kill-on-exit",
+                    "--link2symlink",
+                    "-0",
+                    "-r", rootfsDir.absolutePath,
+                    "-b", "/dev",
+                    "-b", "/proc",
+                    "-b", "/sys",
+                    "-w", "/root",
+                    "/usr/bin/env", "-i",
+                    "HOME=/root",
+                    "TERM=xterm-256color",
+                    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                    "LANG=C.UTF-8",
+                    "LC_ALL=C.UTF-8",
+                    "/bin/bash", "-lc", command,
+                )
+                val pb = ProcessBuilder(cmd)
+                pb.directory(baseDir)
+                pb.redirectErrorStream(true)
+                val env = pb.environment()
+                env["PROOT_TMP_DIR"] = tmpDir.absolutePath
+                env["PROOT_LOADER"] = loaderFile.absolutePath
+                env["PROOT_NO_SECCOMP"] = "1"
+                env["LD_LIBRARY_PATH"] = nativeLibDir.absolutePath
+                emitTerminal("$run:start")
+                val p = pb.start()
+                terminalProcess = p
+                p.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        if (terminalRun == run) emitTerminal("$run:line:$line")
+                    }
+                }
+                val code = p.waitFor()
+                if (terminalRun == run) terminalProcess = null
+                if (terminalRun == run) emitTerminal("$run:exit:$code")
+            } catch (t: Throwable) {
+                if (terminalRun == run) {
+                    terminalProcess = null
+                    emitTerminal("$run:line:${t.javaClass.simpleName}: ${t.message}")
+                    emitTerminal("$run:exit:1")
+                }
+            }
+        }, "oc-terminal").start()
+    }
+
+    fun stopTerminal() {
+        terminalRun++
+        val p = terminalProcess
+        terminalProcess = null
+        try {
+            p?.destroy()
+            val pid = pidOf(p)
+            if (pid > 0) {
+                try {
+                    Os.kill(pid, 9)
+                } catch (_: Throwable) {
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        emitTerminal("${terminalRun}:exit:130")
+    }
+
+    private fun log(line: String) {
+        val stamped = "${timeFormat.format(Date())} $line"
+        synchronized(logLock) {
+            logBuffer.addLast(stamped)
+            while (logBuffer.size > MAX_LOG_LINES) logBuffer.removeFirst()
+        }
+        Log.i("OcPocket", line)
+        emitLog("[runtime] $stamped")
+    }
+
+    private fun prepare() {
+        baseDir.mkdirs()
+        tmpDir.mkdirs()
+        val marker = File(rootfsDir, ".oc_pocket_rootfs")
+        if (marker.exists() && marker.readText().trim() == ROOTFS_VERSION) {
+            log("prepare: rootfs 已就绪，跳过解压 (${rootfsDir.absolutePath})")
+            return
+        }
+        log("prepare: 开始解压 Ubuntu rootfs（首次启动需要 1–3 分钟）")
+        if (rootfsDir.exists()) {
+            log("prepare: 清理旧 rootfs")
+            deleteRecursively(rootfsDir)
+        }
+        rootfsDir.mkdirs()
+        val archive = File(baseDir, "rootfs.tar.gz")
+        val copyStart = System.currentTimeMillis()
+        context.assets.open(ASSET_PATH).use { input ->
+            FileOutputStream(archive).use { output -> input.copyTo(output, 1 shl 20) }
+        }
+        log("prepare: 已复制资源 ${archive.length() / 1024 / 1024} MB -> ${archive.absolutePath} (${System.currentTimeMillis() - copyStart} ms)")
+        log("prepare: 开始解压 tar.gz")
+        var count = 0
+        var lastReport = 0L
+        val extractStart = System.currentTimeMillis()
+        GzipCompressorInputStream(BufferedInputStream(FileInputStream(archive), 1 shl 20)).use { gz ->
+            TarArchiveInputStream(gz).use { tar ->
+                var entry: TarArchiveEntry? = tar.nextEntry
+                val rootPath = rootfsDir.canonicalPath + File.separator
+                while (entry != null) {
+                    val name = entry.name.trimStart('/')
+                    if (name.isNotEmpty()) {
+                        val out = File(rootfsDir, name)
+                        if (!out.canonicalPath.startsWith(rootPath) && out.canonicalPath != rootfsDir.canonicalPath) {
+                            throw SecurityException("非法路径: ${entry.name}")
+                        }
+                        when {
+                            entry.isDirectory -> out.mkdirs()
+                            entry.isSymbolicLink -> {
+                                out.parentFile?.mkdirs()
+                                try {
+                                    Files.deleteIfExists(out.toPath())
+                                } catch (_: Throwable) {
+                                }
+                                Files.createSymbolicLink(out.toPath(), Paths.get(entry.linkName))
+                            }
+                            entry.isLink -> {
+                                out.parentFile?.mkdirs()
+                                val src = File(rootfsDir, entry.linkName.trimStart('/'))
+                                try {
+                                    if (src.exists()) Files.createLink(out.toPath(), src.toPath())
+                                } catch (_: Throwable) {
+                                    if (src.exists()) src.copyTo(out, overwrite = true)
+                                }
+                            }
+                            entry.isFile -> {
+                                out.parentFile?.mkdirs()
+                                FileOutputStream(out).use { fos -> tar.copyTo(fos, 1 shl 18) }
+                                applyMode(out, entry.mode)
+                            }
+                        }
+                        count++
+                        extractedCount = count
+                        val now = System.currentTimeMillis()
+                        if (now - lastReport > 4000) {
+                            lastReport = now
+                            phase = "extracting"
+                            message = "正在解压 rootfs（已处理 $count 项）"
+                            log("prepare: 已解压 $count 项, elapsed=${(now - extractStart) / 1000}s")
+                        }
+                    }
+                    entry = tar.nextEntry
+                }
+            }
+        }
+        archive.delete()
+        File(rootfsDir, "tmp").mkdirs()
+        File(rootfsDir, "root").mkdirs()
+        File(rootfsDir, "dev").mkdirs()
+        File(rootfsDir, "proc").mkdirs()
+        File(rootfsDir, "sys").mkdirs()
+        marker.writeText(ROOTFS_VERSION)
+        phase = "extracting"
+        log("prepare: rootfs 解压完成, $count 项, 耗时 ${(System.currentTimeMillis() - extractStart) / 1000}s")
+    }
+
+    private fun applyMode(file: File, mode: Int) {
+        try {
+            val perms = HashSet<PosixFilePermission>()
+            if (mode and 0b100000000 != 0) perms.add(PosixFilePermission.OWNER_READ)
+            if (mode and 0b010000000 != 0) perms.add(PosixFilePermission.OWNER_WRITE)
+            if (mode and 0b001000000 != 0) perms.add(PosixFilePermission.OWNER_EXECUTE)
+            if (mode and 0b000100000 != 0) perms.add(PosixFilePermission.GROUP_READ)
+            if (mode and 0b000010000 != 0) perms.add(PosixFilePermission.GROUP_WRITE)
+            if (mode and 0b000001000 != 0) perms.add(PosixFilePermission.GROUP_EXECUTE)
+            if (mode and 0b000000100 != 0) perms.add(PosixFilePermission.OTHERS_READ)
+            if (mode and 0b000000010 != 0) perms.add(PosixFilePermission.OTHERS_WRITE)
+            if (mode and 0b000000001 != 0) perms.add(PosixFilePermission.OTHERS_EXECUTE)
+            if (perms.isNotEmpty()) Files.setPosixFilePermissions(file.toPath(), perms)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun deleteRecursively(file: File) {
+        if (Files.isSymbolicLink(file.toPath())) {
+            Files.deleteIfExists(file.toPath())
+            return
+        }
+        if (file.isDirectory) {
+            file.listFiles()?.forEach { deleteRecursively(it) }
+        }
+        file.delete()
+    }
+
+    private fun launch() {
+        if (stopping) {
+            log("launch: aborted because stopping=true")
+            return
+        }
+        phase = "starting"
+        message = "正在启动 OpenCode 服务"
+        val rootfs = rootfsDir.absolutePath
+        val cmd = listOf(
+            prootFile.absolutePath,
+            "--kill-on-exit",
+            "--link2symlink",
+            "-0",
+            "-r", rootfs,
+            "-b", "/dev",
+            "-b", "/proc",
+            "-b", "/sys",
+            "-w", "/root",
+            "/usr/bin/env", "-i",
+            "HOME=/root",
+            "TERM=xterm-256color",
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "LANG=C.UTF-8",
+            "LC_ALL=C.UTF-8",
+            "/usr/local/bin/opencode", "serve", "--hostname", "127.0.0.1", "--port", PORT.toString(),
+        )
+        log("launch: cmd=${cmd.joinToString(" ")}")
+        val pb = ProcessBuilder(cmd)
+        pb.directory(baseDir)
+        pb.redirectErrorStream(true)
+        val env = pb.environment()
+        env["PROOT_TMP_DIR"] = tmpDir.absolutePath
+        env["PROOT_LOADER"] = loaderFile.absolutePath
+        env["PROOT_NO_SECCOMP"] = "1"
+        env["LD_LIBRARY_PATH"] = nativeLibDir.absolutePath
+        log("launch: env PROOT_TMP_DIR=${tmpDir.absolutePath} PROOT_LOADER=${loaderFile.absolutePath} LD_LIBRARY_PATH=${nativeLibDir.absolutePath}")
+        val launchStart = System.currentTimeMillis()
+        val p = pb.start()
+        process = p
+        log("launch: process started pid=${pidOf(p)} (${System.currentTimeMillis() - launchStart} ms)")
+        Thread({
+            try {
+                p.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        log("opencode> $line")
+                    }
+                }
+                log("opencode stdout closed")
+            } catch (t: Throwable) {
+                log("opencode stdout reader error: ${t.message}")
+            }
+        }, "oc-runtime-log").start()
+        Thread({
+            val deadline = System.currentTimeMillis() + 180_000
+            var healthy = false
+            while (!stopping && System.currentTimeMillis() < deadline) {
+                if (!p.isAlive) {
+                    log("health: process exited during startup")
+                    break
+                }
+                healthChecks++
+                val checkStart = System.currentTimeMillis()
+                val ok = checkHealth()
+                val elapsed = System.currentTimeMillis() - checkStart
+                if (healthChecks == 1 || healthChecks % 5 == 0 || ok) {
+                    log("health: attempt=$healthChecks ok=$ok elapsed=${elapsed}ms lastError=$lastHealthError")
+                }
+                if (ok) {
+                    healthy = true
+                    break
+                }
+                try {
+                    Thread.sleep(700)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+            if (stopping) {
+                log("health: stopped by user")
+                return@Thread
+            }
+            if (healthy) {
+                phase = "ready"
+                message = "OpenCode 已就绪"
+                error = null
+                log("health: 健康检查通过，OpenCode 已就绪, checks=$healthChecks, total=${(System.currentTimeMillis() - launchStart) / 1000}s")
+                OcKeepAliveService.start(context)
+            } else if (p.isAlive) {
+                OcKeepAliveService.stop(context)
+                phase = "failed"
+                message = "服务启动超时"
+                error = "OpenCode 服务在 180 秒内未就绪 (checks=$healthChecks, lastError=$lastHealthError)"
+                log("health: TIMEOUT $error")
+                OcKeepAliveService.stop(context)
+            } else {
+                val code = try {
+                    p.exitValue()
+                } catch (_: Throwable) {
+                    -1
+                }
+                phase = "failed"
+                message = "OpenCode 进程已退出"
+                error = "OpenCode 进程退出 (code=$code)，请查看日志"
+                log("health: process exited code=$code")
+                OcKeepAliveService.stop(context)
+            }
+        }, "oc-runtime-health").start()
+    }
+
+    private fun checkHealth(): Boolean {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = (URL("http://127.0.0.1:$PORT/global/health").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 500
+                readTimeout = 1500
+                requestMethod = "GET"
+            }
+            val code = conn.responseCode
+            if (code == 200) {
+                val body = conn.inputStream.bufferedReader().readText()
+                lastHealthError = ""
+                body.contains("\"healthy\":true")
+            } else {
+                lastHealthError = "HTTP $code"
+                false
+            }
+        } catch (t: Throwable) {
+            lastHealthError = "${t.javaClass.simpleName}: ${t.message}"
+            false
+        } finally {
+            conn?.disconnect()
+        }
+    }
+}

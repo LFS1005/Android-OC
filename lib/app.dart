@@ -1,0 +1,168 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'runtime/local_runtime.dart';
+import 'state/appearance_state.dart';
+import 'state/server_state.dart';
+import 'theme/app_theme.dart';
+import 'ui/connect_page.dart';
+import 'ui/launch_splash.dart';
+import 'ui/permission_guide_page.dart';
+import 'ui/sessions_page.dart';
+
+class OcPocketApp extends ConsumerWidget {
+  const OcPocketApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final appearance = ref.watch(appearanceProvider);
+    OcColors.applyAccent(appearance.accent);
+    OcGlass.apply(transparency: appearance.glassTransparency, highlight: appearance.glassHighlight);
+    return MaterialApp(
+      title: 'And OC',
+      debugShowCheckedModeBanner: false,
+      theme: buildOcTheme(),
+      home: const RootGate(),
+    );
+  }
+}
+
+enum _LaunchStage { checking, permissions, guide, splash }
+
+/// Decides between the install guide (fresh install) and the launch animation
+/// (existing Ubuntu container or an already completed setup).
+class RootGate extends ConsumerStatefulWidget {
+  const RootGate({super.key});
+
+  @override
+  ConsumerState<RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends ConsumerState<RootGate> {
+  _LaunchStage _stage = _LaunchStage.checking;
+  bool _animationDone = false;
+  bool _ensureRequested = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_detect);
+  }
+
+  Future<void> _detect() async {
+    var hasExisting = false;
+    var permissionsDone = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final onboarded = prefs.getBool('launch.onboarded') ?? false;
+      permissionsDone = prefs.getBool('onboarding.permissions_done') ?? false;
+      final remoteMode = prefs.getString('server.mode') == 'remote';
+      final remoteUrl = prefs.getString('server.remoteUrl') ?? '';
+      var rootfsReady = false;
+      try {
+        final status = await LocalRuntimeBridge().status();
+        rootfsReady = status['rootfsReady'] == true;
+      } catch (_) {}
+      hasExisting = rootfsReady || onboarded || (remoteMode && remoteUrl.isNotEmpty);
+    } catch (_) {}
+    if (!mounted) return;
+    if (hasExisting) {
+      setState(() {
+        _stage = _LaunchStage.splash;
+        _animationDone = false;
+      });
+      _ensureServer();
+    } else if (!permissionsDone) {
+      setState(() => _stage = _LaunchStage.permissions);
+    } else {
+      setState(() => _stage = _LaunchStage.guide);
+    }
+  }
+
+  void _onPermissionsDone() {
+    if (!mounted) return;
+    if (ref.read(serverProvider).ready) {
+      _beginSplash();
+    } else {
+      setState(() => _stage = _LaunchStage.guide);
+    }
+  }
+
+  void _ensureServer() {
+    if (_ensureRequested) return;
+    _ensureRequested = true;
+    Future.microtask(() async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final remoteMode = prefs.getString('server.mode') == 'remote';
+        final remoteUrl = prefs.getString('server.remoteUrl') ?? '';
+        if (remoteMode && remoteUrl.isNotEmpty) return;
+        final ctrl = ref.read(serverProvider.notifier);
+        if (ref.read(serverProvider).ready || ref.read(serverProvider).loading) return;
+        await ctrl.refreshLocalStatus();
+        if (ref.read(serverProvider).ready || ref.read(serverProvider).loading) return;
+        await ctrl.connectLocal();
+      } catch (_) {}
+    });
+  }
+
+  void _beginSplash() {
+    if (!mounted || _stage == _LaunchStage.splash) return;
+    setState(() {
+      _stage = _LaunchStage.splash;
+      _animationDone = false;
+    });
+  }
+
+  void _onSplashDone() {
+    if (!mounted) return;
+    setState(() => _animationDone = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(appearanceProvider);
+    final server = ref.watch(serverProvider);
+    ref.listen<ServerState>(serverProvider, (previous, next) {
+      if (_stage == _LaunchStage.guide && next.ready) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          if (_stage == _LaunchStage.guide && ref.read(serverProvider).ready) _beginSplash();
+        });
+      }
+    });
+
+    if (_stage == _LaunchStage.checking) {
+      return const ColoredBox(color: Colors.black);
+    }
+
+    if (_stage == _LaunchStage.permissions) {
+      return PermissionGuidePage(onDone: _onPermissionsDone);
+    }
+
+    if (_stage == _LaunchStage.guide) {
+      if (server.ready) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _stage == _LaunchStage.guide && ref.read(serverProvider).ready) _beginSplash();
+        });
+      }
+      return const ConnectPage();
+    }
+
+    if (server.ready && _animationDone) return const SessionsPage();
+
+    if (_animationDone && !server.loading && !server.ready && server.error != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _stage == _LaunchStage.splash && _animationDone) {
+          final current = ref.read(serverProvider);
+          if (!current.loading && !current.ready && current.error != null) {
+            setState(() => _stage = _LaunchStage.guide);
+          }
+        }
+      });
+    }
+
+    return LaunchSplash(onCompleted: _onSplashDone);
+  }
+}

@@ -1,0 +1,476 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../api/models.dart';
+import '../feel/feel.dart';
+import '../state/appearance_state.dart';
+import '../state/sessions_state.dart';
+import '../theme/app_theme.dart';
+import 'chat_page.dart';
+import 'debug_page.dart';
+import 'liquid_glass.dart';
+import 'settings_sheet.dart';
+import 'terminal_page.dart';
+
+class SessionsPage extends ConsumerStatefulWidget {
+  const SessionsPage({super.key});
+
+  @override
+  ConsumerState<SessionsPage> createState() => _SessionsPageState();
+}
+
+class _SessionsPageState extends ConsumerState<SessionsPage> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(appearanceProvider);
+    final sessions = ref.watch(sessionsProvider);
+    final filtered = _query.isEmpty
+        ? sessions.sessions
+        : sessions.sessions
+            .where((s) =>
+                s.title.toLowerCase().contains(_query.toLowerCase()) ||
+                s.directory.toLowerCase().contains(_query.toLowerCase()))
+            .toList();
+    return Scaffold(
+      body: OcBackdrop(
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+                child: LiquidGlass(
+                  borderRadius: 28,
+                  padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF8FD0FF), OcColors.accent, OcColors.accentDeep],
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: OcColors.accent.withValues(alpha: 0.35),
+                              blurRadius: 14,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Icon(Icons.terminal_rounded, size: 19, color: OcColors.onAccent),
+                      ),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('OpenCode', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                            Text('会话', style: TextStyle(color: OcColors.muted, fontSize: 11.5)),
+                          ],
+                        ),
+                      ),
+                      _headerAction(
+                        icon: Icons.terminal_rounded,
+                        tooltip: '终端',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: (_) => const TerminalPage()),
+                        ),
+                      ),
+                      _headerAction(
+                        icon: Icons.bug_report_outlined,
+                        tooltip: '调试',
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: (_) => const DebugPage()),
+                        ),
+                      ),
+                      _headerAction(
+                        icon: Icons.refresh_rounded,
+                        tooltip: '刷新',
+                        onTap: sessions.loading ? null : () => ref.read(sessionsProvider.notifier).refresh(),
+                      ),
+                      _headerAction(
+                        icon: Icons.settings_outlined,
+                        tooltip: '设置',
+                        onTap: () => _openSettings(context),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+                child: LiquidGlass(
+                  borderRadius: 999,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: TextField(
+                    controller: _search,
+                    onChanged: (v) => setState(() => _query = v.trim()),
+                    decoration: InputDecoration(
+                      hintText: '搜索会话或目录',
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      suffixIcon: _query.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () {
+                                _search.clear();
+                                setState(() => _query = '');
+                              },
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+              if (sessions.error != null)
+                LiquidGlass(
+                  margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                  borderRadius: 22,
+                  tint: OcColors.red,
+                  padding: const EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Text(sessions.error!, style: const TextStyle(color: OcColors.red, fontSize: 12)),
+                  ),
+                ),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: () => ref.read(sessionsProvider.notifier).refresh(),
+                  child: filtered.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: [
+                            SizedBox(height: MediaQuery.of(context).size.height * 0.16),
+                            if (sessions.loading)
+                              const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
+                            else ...[
+                              Center(
+                                child: LiquidGlass(
+                                  borderRadius: 999,
+                                  padding: const EdgeInsets.all(18),
+                                  child: Icon(Icons.forum_outlined,
+                                      size: 34, color: OcColors.accent.withValues(alpha: 0.9)),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Center(
+                                child: Text(
+                                  _query.isEmpty ? '还没有会话' : '没有匹配的会话',
+                                  style: const TextStyle(color: OcColors.muted, fontSize: 14),
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              const Center(
+                                child: Text('点击右下角 + 开始新对话',
+                                    style: TextStyle(color: OcColors.muted, fontSize: 12)),
+                              ),
+                            ],
+                          ],
+                        )
+                      : ListView(
+                          padding: const EdgeInsets.fromLTRB(14, 4, 14, 110),
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: _sessionGroups(filtered, sessions.statuses),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      floatingActionButton: LiquidGlass(
+        borderRadius: 999,
+        blur: 8,
+        interactive: true,
+        tint: OcColors.accent,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: sessions.creating ? null : _newSession,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(999),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    OcColors.accent.withValues(alpha: 0.85),
+                    OcColors.accentDeep.withValues(alpha: 0.78),
+                  ],
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (sessions.creating)
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: OcColors.onAccent),
+                    )
+                  else
+                    Icon(Icons.add_rounded, size: 21, color: OcColors.onAccent),
+                  const SizedBox(width: 8),
+                  Text('新对话',
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: OcColors.onAccent)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _headerAction({required IconData icon, required String tooltip, VoidCallback? onTap}) {
+    return Tooltip(
+      message: tooltip,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 20,
+        child: SizedBox(
+          width: 36,
+          height: 36,
+          child: Icon(icon, size: 20, color: onTap == null ? OcColors.ghost : OcColors.text),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _sessionGroups(List<OcSession> list, Map<String, String> statuses) {
+    final widgets = <Widget>[];
+    String? current;
+    for (final session in list) {
+      final group = _groupOf(session.updated);
+      if (group != current) {
+        current = group;
+        widgets.add(Padding(
+          padding: EdgeInsets.fromLTRB(4, widgets.isEmpty ? 4 : 14, 4, 8),
+          child: Row(
+            children: [
+              Text(group, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: OcColors.muted)),
+              const SizedBox(width: 6),
+              Expanded(child: Container(height: 1, color: OcColors.border.withValues(alpha: 0.6))),
+            ],
+          ),
+        ));
+      }
+      widgets.add(Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: _SessionTile(
+          session: session,
+          status: statuses[session.id] ?? 'idle',
+          onTap: () => _openSession(session),
+          onRename: () => _rename(session),
+          onDelete: () => _delete(session),
+        ),
+      ));
+    }
+    return widgets;
+  }
+
+  static String _groupOf(int millis) {
+    if (millis <= 0) return '更早';
+    final time = DateTime.fromMillisecondsSinceEpoch(millis);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(time.year, time.month, time.day);
+    final diff = today.difference(day).inDays;
+    if (diff <= 0) return '今天';
+    if (diff == 1) return '昨天';
+    if (diff < 7) return '本周';
+    return '更早';
+  }
+
+  void _openSettings(BuildContext context) {
+    Feel.tap();
+    showGlassSheet<void>(
+      context,
+      isScrollControlled: true,
+      child: const SettingsSheet(),
+    );
+  }
+
+  void _openSession(OcSession session) {
+    Feel.tap();
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: session.id)));
+  }
+
+  Future<void> _newSession() async {
+    Feel.tap();
+    final session = await ref.read(sessionsProvider.notifier).create();
+    if (!mounted || session == null) return;
+    _openSession(session);
+  }
+
+  Future<void> _rename(OcSession session) async {
+    final controller = TextEditingController(text: session.title);
+    final title = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: OcColors.surface,
+        title: const Text('重命名会话'),
+        content: TextField(controller: controller, autofocus: true, decoration: const InputDecoration(hintText: '会话标题')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('保存')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (title == null || title.isEmpty) return;
+    await ref.read(sessionsProvider.notifier).rename(session.id, title);
+  }
+
+  Future<void> _delete(OcSession session) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: OcColors.surface,
+        title: const Text('删除会话？'),
+        content: Text('“${session.title}” 及其消息将被永久删除。', style: const TextStyle(color: OcColors.muted)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: OcColors.red, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await ref.read(sessionsProvider.notifier).delete(session.id);
+  }
+}
+
+class _SessionTile extends StatelessWidget {
+  const _SessionTile({
+    required this.session,
+    required this.status,
+    required this.onTap,
+    required this.onRename,
+    required this.onDelete,
+  });
+
+  final OcSession session;
+  final String status;
+  final VoidCallback onTap;
+  final VoidCallback onRename;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = status == 'busy' || status == 'retry';
+    final color = busy ? OcColors.amber : OcColors.green;
+    final tint = busy ? OcColors.amber : OcColors.accent;
+    return LiquidGlass(
+      borderRadius: 24,
+      interactive: true,
+      tint: tint,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(24),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        tint.withValues(alpha: 0.30),
+                        tint.withValues(alpha: 0.10),
+                        Colors.white.withValues(alpha: 0.06),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.18), width: 0.8),
+                  ),
+                  child: Icon(busy ? Icons.autorenew_rounded : Icons.chat_bubble_outline_rounded,
+                      size: 18, color: tint),
+                ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      session.title.isEmpty ? '未命名会话' : session.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            '${busy ? (status == 'retry' ? '重试中' : '运行中') : '空闲'}'
+                            '${session.reverted ? ' · 已撤回' : ''}'
+                            '${session.modelLabel.isEmpty ? '' : ' · ${session.modelLabel}'}'
+                            ' · ${session.directory.isEmpty ? '默认目录' : session.directory}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: OcColors.muted, fontSize: 11.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(formatRelative(session.updated), style: const TextStyle(color: OcColors.muted, fontSize: 11)),
+                  SizedBox(
+                    width: 32,
+                    height: 24,
+                    child: PopupMenuButton<String>(
+                      padding: EdgeInsets.zero,
+                      iconSize: 18,
+                      icon: const Icon(Icons.more_horiz_rounded, color: OcColors.muted),
+                      onSelected: (v) => v == 'rename' ? onRename() : onDelete(),
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'rename', child: Text('重命名')),
+                        PopupMenuItem(value: 'delete', child: Text('删除', style: TextStyle(color: OcColors.red))),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
