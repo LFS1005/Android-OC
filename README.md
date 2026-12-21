@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/launch_splash_landscape.gif" width="720" alt="OpenCode">
+</p>
+
 # Android-OC
 
 Android-OC 是一款掌上 Agent 工具。
@@ -18,10 +22,4 @@ Android-OC 是一款掌上 Agent 工具。
   <br>
   <a href="docs/screenshots/29-39-24.jpg"><img src="docs/screenshots/29-39-24.jpg" width="360" alt="Android-OC 实机界面 7"></a>
   <a href="docs/screenshots/29-48-09.jpg"><img src="docs/screenshots/29-48-09.jpg" width="360" alt="Android-OC 实机界面 8"></a>
-</p>
-
-## 启动动画
-
-<p align="center">
-  <img src="docs/launch_splash_landscape.gif" width="720" alt="Android-OC 启动动画">
 </p>

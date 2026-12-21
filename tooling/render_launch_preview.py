@@ -23,11 +23,12 @@ CORE_TARGET = (243, 248, 255)
 
 W, H = 1080, 2400
 FPS = 60
-DURATION = 3.2
+DURATION = 5.2
 SR = 2
 
-TRACE_STEP = 0.032
-TRACE_SPAN = 0.30
+TRACE_START = 0.02
+TRACE_STEP = 0.102
+TRACE_SPAN = 0.14
 
 
 def clamp01(x):
@@ -158,8 +159,8 @@ def add_radial(acc, cx, cy, radius, color, amount, stops):
 def add_dot(acc, cx, cy, scale, life):
     if life <= 0.001:
         return
-    R = 36.0 * scale
-    win = 2.8 * R
+    R = 30.0 * scale
+    win = 2.6 * R
     x0 = max(0, int(cx - win) - 1)
     x1 = min(W, int(cx + win) + 2)
     y0 = max(0, int(cy - win) - 1)
@@ -170,10 +171,10 @@ def add_dot(acc, cx, cy, scale, life):
     dx = xs + 0.5 - cx
     dy = ys + 0.5 - cy
     r = np.sqrt(dx * dx + dy * dy)
-    glow = 0.42 * np.exp(-(r / (0.40 * R)) ** 2) + 0.14 * np.exp(-(r / (0.85 * R)) ** 2)
+    glow = 0.34 * np.exp(-(r / (0.40 * R)) ** 2) + 0.11 * np.exp(-(r / (0.85 * R)) ** 2)
     acc[y0:y1, x0:x1] += (glow.astype(np.float32) * life)[:, :, None] * srgb(ACCENT)
-    hot = lerp3(ACCENT, WHITE, 0.78)
-    for rad, col, a in [(6.4 * scale, hot, 0.90), (3.1 * scale, WHITE, 0.98)]:
+    hot = lerp3(ACCENT, WHITE, 0.72)
+    for rad, col, a in [(4.8 * scale, hot, 0.88), (2.4 * scale, WHITE, 0.96)]:
         m = np.clip(rad - r + 0.5, 0, 1).astype(np.float32) * a * life
         acc[y0:y1, x0:x1] += m[:, :, None] * srgb(col)
 
@@ -190,29 +191,18 @@ def render_frame(t):
     vig = 1 - np.clip((rr - 0.60) / 0.45, 0, 1) * 0.55
     acc *= vig[:, :, None].astype(np.float32)
 
-    cam = lerp(0.985, 1.0, ease_out_cubic(ramp(t, 0.0, 0.72)))
-    scale0 = W * 0.84 / VIEW_W
+    scale = W * 0.84 / VIEW_W
     center_y = H * 0.452
-    origin_x = (W - VIEW_W * scale0) / 2 - VIEW["minX"] * scale0
-    origin_y = center_y - VIEW_CY * scale0
+    origin_xp = (W - VIEW_W * scale) / 2 - VIEW["minX"] * scale
+    origin_yp = center_y - VIEW_CY * scale
     cx_c = W / 2
-    scale = scale0 * cam
-    origin_xp = cx_c + (origin_x - cx_c) * cam
-    origin_yp = center_y + (origin_y - center_y) * cam
 
-    fill_global = ease_out_cubic(ramp(t, 0.50, 0.78))
-    core_color = lerp3(ACCENT, CORE_TARGET, fill_global)
-    hot_color = lerp3(ACCENT, WHITE, 0.78)
-    thin_color = lerp3(ACCENT, WHITE, 0.45)
+    core_color = CORE_TARGET
+    hot_color = lerp3(ACCENT, WHITE, 0.72)
+    thin_color = lerp3(ACCENT, WHITE, 0.38)
 
-    bloom_p = ease_out_cubic(ramp(t, 0.48, 0.82))
-    if bloom_p > 0:
-        add_radial(acc, cx_c, center_y, W * 0.58, ACCENT, 0.10 * bloom_p,
-                   [(0.0, 1.0), (0.45, 0.4), (1.0, 0.0)])
-    if t > 0.86:
-        breathe = 0.5 + 0.5 * math.sin((t - 0.86) / 0.14 * math.pi)
-        add_radial(acc, cx_c, center_y, W * 0.58, ACCENT, 0.05 + 0.02 * breathe,
-                   [(0.0, 1.0), (0.45, 0.4), (1.0, 0.0)])
+    add_radial(acc, cx_c, center_y, W * 0.58, ACCENT, 0.055,
+               [(0.0, 1.0), (0.45, 0.4), (1.0, 0.0)])
 
     all_x = [origin_xp + p[0] * scale for letter in LETTERS for p in letter.pts]
     all_y = [origin_yp + p[1] * scale for letter in LETTERS for p in letter.pts]
@@ -240,25 +230,24 @@ def render_frame(t):
     union = np.zeros((rh, rw), np.float32)
 
     for i, letter in enumerate(LETTERS):
-        ts = i * TRACE_STEP
+        ts = TRACE_START + i * TRACE_STEP
         trace_i = ease_in_out_cubic(ramp(t, ts, ts + TRACE_SPAN))
-        fs_ = ts + TRACE_SPAN - 0.07
-        fill_i = ease_out_expo(ramp(t, fs_, fs_ + 0.20))
-        fill_a = ramp(t, fs_, fs_ + 0.08)
-        skel_life = clamp01(1 - ramp(t, fs_ + 0.04, fs_ + 0.20))
+        fs_ = ts + TRACE_SPAN - 0.025
+        fill_a = ramp(t, fs_, fs_ + 0.045)
+        skel_life = clamp01(1 - ramp(t, fs_, fs_ + 0.055))
 
         if skel_life > 0.001 and trace_i > 0.001:
             dist = min(letter.length, max(0.0, trace_i * letter.length))
             if dist > 0.4:
                 seg = letter.slice(0, dist)
                 img = Image.new("L", (rw * SR, rh * SR), 0)
-                draw_poly(img, seg, 5.0 * scale * SR)
+                draw_poly(img, seg, 4.0 * scale * SR)
                 add_mask(acc, np.asarray(img.resize((rw, rh), Image.LANCZOS), np.float32) / 255.0,
-                         rx0, ry0, ACCENT, 0.35 * skel_life)
+                         rx0, ry0, ACCENT, 0.22 * skel_life)
                 img = Image.new("L", (rw * SR, rh * SR), 0)
-                draw_poly(img, seg, 1.8 * scale * SR)
+                draw_poly(img, seg, 1.4 * scale * SR)
                 add_mask(acc, np.asarray(img.resize((rw, rh), Image.LANCZOS), np.float32) / 255.0,
-                         rx0, ry0, thin_color, 0.85 * skel_life)
+                         rx0, ry0, thin_color, 0.72 * skel_life)
 
         if fill_a > 0.001:
             img = Image.new("L", (rw * SR, rh * SR), 0)
@@ -271,7 +260,7 @@ def render_frame(t):
         head_life = ramp(t, ts, ts + 0.035) * (1 - ramp(t, ts + TRACE_SPAN - 0.045, ts + TRACE_SPAN + 0.01))
         if head_life > 0.001 and trace_i > 0.001:
             dist = min(letter.length, max(0.0, trace_i * letter.length))
-            for seg_len, width_u, alpha in [(90.0, 2.6, 0.16), (45.0, 4.2, 0.34)]:
+            for seg_len, width_u, alpha in [(80.0, 2.0, 0.10), (38.0, 3.2, 0.22)]:
                 if dist < 0.5:
                     continue
                 img = Image.new("L", (rw * SR, rh * SR), 0)
@@ -285,25 +274,15 @@ def render_frame(t):
         blur = Image.fromarray((np.clip(union, 0, 1) * 255).astype(np.uint8)).filter(
             ImageFilter.GaussianBlur(7.0 * SR))
         glow_m = np.asarray(blur, np.float32) / 255.0
-        add_mask(acc, glow_m, rx0, ry0, ACCENT, 0.50)
+        add_mask(acc, glow_m, rx0, ry0, ACCENT, 0.36)
         add_mask(acc, union, rx0, ry0, core_color, 1.0)
 
-        sweep = ramp(t, 0.60, 0.86)
-        band = lerp(-0.25, 1.25, sweep)
-        ys, xs = np.mgrid[0:rh, 0:rw]
-        bx0 = origin_xp + VIEW["minX"] * scale
-        word_w = VIEW_W * scale
-        u = (xs + rx0 + 0.5 - bx0) / word_w
-        sheen = np.exp(-((u - band) / 0.16) ** 2).astype(np.float32) * 0.45
-        add_mask(acc, union * sheen, rx0, ry0, lerp3(core_color, WHITE, 0.85), 1.0)
-
-    sub_p = ramp(t, 0.74, 0.92)
+    sub_p = ramp(t, 0.85, 0.95)
     if sub_p > 0:
-        rise = ease_out_cubic(sub_p)
         word_bottom = origin_yp + VIEW["maxY"] * scale
-        rule_y = word_bottom + W * 0.045 + (1 - rise) * W * 0.012
-        sub_cy = rule_y + W * 0.038 + (1 - rise) * W * 0.014
-        rule_half = VIEW_W * scale * 0.16 * ease_out_cubic(ramp(t, 0.70, 0.88))
+        rule_y = word_bottom + W * 0.045
+        sub_cy = rule_y + W * 0.038
+        rule_half = VIEW_W * scale * 0.16 * ease_out_cubic(ramp(t, 0.83, 0.93))
         if rule_half > 1:
             x0 = max(0, int(cx_c - rule_half))
             x1 = min(W, int(cx_c + rule_half))

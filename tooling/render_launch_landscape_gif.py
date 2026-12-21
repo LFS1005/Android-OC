@@ -22,8 +22,8 @@ def main():
     ap.add_argument('--out', default=str(ROOT / 'docs' / 'launch_splash_landscape.gif'))
     ap.add_argument('--width', type=int, default=960)
     ap.add_argument('--height', type=int, default=540)
-    ap.add_argument('--fps', type=int, default=30)
-    ap.add_argument('--colors', type=int, default=96)
+    ap.add_argument('--fps', type=int, default=24)
+    ap.add_argument('--colors', type=int, default=80)
     args = ap.parse_args()
 
     m = load_renderer()
