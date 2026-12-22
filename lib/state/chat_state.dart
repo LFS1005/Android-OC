@@ -44,7 +44,19 @@ class ChatState {
 
   bool get reverted => revertMessageID != null && revertMessageID!.isNotEmpty;
 
-  bool get running => status == 'busy' || status == 'retry';
+  bool get hasActiveTool {
+    for (final message in messages) {
+      for (final part in message.parts) {
+        if (part['type'] != 'tool') continue;
+        final state = part['state'];
+        final toolStatus = state is Map ? state['status']?.toString() : part['status']?.toString();
+        if (toolStatus == 'running' || toolStatus == 'pending') return true;
+      }
+    }
+    return false;
+  }
+
+  bool get running => status == 'busy' || status == 'retry' || hasActiveTool;
 
   ChatState copyWith({
     List<OcMessage>? messages,
@@ -95,6 +107,7 @@ class ChatController extends Notifier<ChatState> {
   EventHub? _hub;
   int _generation = 0;
   int _deltaCount = 0;
+  String? _directory;
   bool _initialized = false;
   bool _initializing = false;
   final _streamTexture = StreamTexture();
@@ -114,6 +127,7 @@ class ChatController extends Notifier<ChatState> {
     _generation++;
     _initialized = false;
     _initializing = false;
+    _directory = null;
     if (api == null) return const ChatState(loading: false);
     final hub = ref.watch(eventHubProvider);
     _hub = hub;
@@ -138,14 +152,17 @@ class ChatController extends Notifier<ChatState> {
     final started = DateTime.now();
     ocLog('chat', 'init session=$sessionId gen=$generation');
     try {
+      final session = await api.session(sessionId);
+      if (!_alive(api, generation)) return;
+      final directory = session.directory.isEmpty ? null : session.directory;
+      _directory = directory;
       final results = await Future.wait([
-        api.messages(sessionId),
-        api.statuses(),
-        api.permissions(),
-        api.questions(),
-        api.todos(sessionId),
-        api.commands(),
-        api.session(sessionId),
+        api.messages(sessionId, directory: directory),
+        api.statuses(directory: directory),
+        api.permissions(directory: directory),
+        api.questions(directory: directory),
+        api.todos(sessionId, directory: directory),
+        api.commands(directory: directory),
       ]);
       if (!_alive(api, generation)) return;
       final messages = results[0] as List<OcMessage>;
@@ -160,13 +177,12 @@ class ChatController extends Notifier<ChatState> {
           .map((e) => OcTodo.fromJson(e))
           .toList();
       final commands = results[5] as List<OcCommand>;
-      final session = results[6] as OcSession;
       _commands
         ..clear()
         ..addAll(commands);
       final rawStatus = statuses[sessionId];
       final status = rawStatus is Map ? '${rawStatus['type'] ?? 'idle'}' : '${rawStatus ?? 'idle'}';
-      ocLog('chat', 'init ok session=$sessionId in ${DateTime.now().difference(started).inMilliseconds}ms: '
+      ocLog('chat', 'init ok session=$sessionId dir=$directory in ${DateTime.now().difference(started).inMilliseconds}ms: '
           'messages=${messages.length} perms=${permissions.length} questions=${questions.length} '
           'todos=${todos.length} commands=${commands.length} status=$status revert=${session.revertMessageID}');
       _initialized = true;
@@ -202,8 +218,9 @@ class ChatController extends Notifier<ChatState> {
     final api = _api;
     if (api == null) return;
     try {
-      final permissions = (await api.permissions()).where((p) => p.sessionID == sessionId).toList();
-      final questions = (await api.questions()).where((q) => q.sessionID == sessionId).toList();
+      final permissions =
+          (await api.permissions(directory: _directory)).where((p) => p.sessionID == sessionId).toList();
+      final questions = (await api.questions(directory: _directory)).where((q) => q.sessionID == sessionId).toList();
       if (!ref.mounted) return;
       state = state.copyWith(permissions: permissions, questions: questions);
     } catch (_) {}
@@ -272,11 +289,14 @@ class ChatController extends Notifier<ChatState> {
         }
       case 'session.status':
         final s = props['status'];
-        state = state.copyWith(status: s is Map ? '${s['type'] ?? 'idle'}' : '${s ?? 'idle'}');
+        state = state.copyWith(
+          status: s is Map ? '${s['type'] ?? 'idle'}' : '${s ?? 'idle'}',
+          sending: false,
+        );
       case 'session.idle':
         final wasBusy = state.status != 'idle';
         final wasStopping = state.stopping;
-        state = state.copyWith(status: 'idle', stopping: false);
+        state = state.copyWith(status: 'idle', stopping: false, sending: false);
         if (wasBusy && !wasStopping) {
           Feel.finished(once: state.messages.isEmpty ? null : state.messages.last.id);
         }
@@ -470,10 +490,10 @@ class ChatController extends Notifier<ChatState> {
     if (state.loading) return;
     try {
       final results = await Future.wait([
-        api.messages(sessionId),
-        api.statuses(),
-        api.permissions(),
-        api.questions(),
+        api.messages(sessionId, directory: _directory),
+        api.statuses(directory: _directory),
+        api.permissions(directory: _directory),
+        api.questions(directory: _directory),
       ]);
       if (!ref.mounted || !identical(api, _api)) return;
       final serverMessages = results[0] as List<OcMessage>;
@@ -510,7 +530,7 @@ class ChatController extends Notifier<ChatState> {
 
   Future<void> _syncMessages(OcApi api) async {
     try {
-      final messages = await api.messages(sessionId);
+      final messages = await api.messages(sessionId, directory: _directory);
       if (!ref.mounted || !identical(api, _api)) return;
       ocLog('chat', 'sync messages session=$sessionId count=${messages.length}');
       state = state.copyWith(messages: messages);
@@ -530,7 +550,7 @@ class ChatController extends Notifier<ChatState> {
       if (_commands.any((c) => c.name == name)) {
         try {
           state = state.copyWith(sending: true, clearError: true, status: 'busy');
-          await api.command(sessionId, name, args, agent: state.agent, model: state.model);
+          await api.command(sessionId, name, args, agent: state.agent, model: state.model, directory: _directory);
           state = state.copyWith(sending: false);
         } catch (e) {
           state = state.copyWith(sending: false, error: '$e', status: 'idle');
@@ -596,7 +616,9 @@ class ChatController extends Notifier<ChatState> {
         messageID: messageID,
         model: state.model,
         agent: state.agent,
+        directory: _directory,
       );
+      ocLog('chat', 'send accepted session=$sessionId messageID=$messageID');
       if (ref.mounted) state = state.copyWith(sending: false);
     } catch (e) {
       if (!ref.mounted) return;
@@ -616,10 +638,11 @@ class ChatController extends Notifier<ChatState> {
     ocLog('chat', 'abort requested session=$sessionId');
     state = state.copyWith(stopping: true);
     try {
-      await api.abort(sessionId);
+      await api.abort(sessionId, directory: _directory);
       ocLog('chat', 'abort ok session=$sessionId');
       Feel.stopped();
-      if (ref.mounted) state = state.copyWith(status: 'idle', stopping: false);
+      if (ref.mounted) state = state.copyWith(status: 'idle', stopping: false, sending: false);
+      await _syncMessages(api);
     } catch (e) {
       ocLog('chat', 'abort failed: $e');
       if (ref.mounted) state = state.copyWith(stopping: false, error: '$e');
@@ -632,7 +655,7 @@ class ChatController extends Notifier<ChatState> {
     final previous = state.permissions;
     state = state.copyWith(permissions: previous.where((p) => p.id != id).toList());
     try {
-      await api.replyPermission(id, reply);
+      await api.replyPermission(id, reply, directory: _directory);
     } catch (e) {
       if (ref.mounted) state = state.copyWith(permissions: previous, error: '$e');
     }
@@ -644,7 +667,7 @@ class ChatController extends Notifier<ChatState> {
     final previous = state.questions;
     state = state.copyWith(questions: previous.where((q) => q.id != id).toList());
     try {
-      await api.replyQuestion(id, answers);
+      await api.replyQuestion(id, answers, directory: _directory);
     } catch (e) {
       if (ref.mounted) state = state.copyWith(questions: previous, error: '$e');
     }
@@ -656,7 +679,7 @@ class ChatController extends Notifier<ChatState> {
     final previous = state.questions;
     state = state.copyWith(questions: previous.where((q) => q.id != id).toList());
     try {
-      await api.rejectQuestion(id);
+      await api.rejectQuestion(id, directory: _directory);
     } catch (e) {
       if (ref.mounted) state = state.copyWith(questions: previous, error: '$e');
     }
@@ -667,7 +690,7 @@ class ChatController extends Notifier<ChatState> {
     if (api == null || state.forkingMessageID != null) return null;
     state = state.copyWith(forkingMessageID: messageID, clearError: true);
     try {
-      final session = await api.forkSession(sessionId, messageID: forkAtMessageID);
+      final session = await api.forkSession(sessionId, messageID: forkAtMessageID, directory: _directory);
       ocLog('chat', 'fork ok from=$sessionId message=$messageID at=$forkAtMessageID -> ${session.id}');
       if (ref.mounted) state = state.copyWith(clearForking: true);
       return session;
@@ -684,7 +707,7 @@ class ChatController extends Notifier<ChatState> {
     final index = state.messages.indexWhere((m) => m.id == messageID);
     final text = index >= 0 ? state.messages[index].plainText : null;
     try {
-      await api.revertSession(sessionId, messageID);
+      await api.revertSession(sessionId, messageID, directory: _directory);
       if (!ref.mounted) return text;
       final remaining = index >= 0 ? state.messages.sublist(0, index) : state.messages;
       state = state.copyWith(
@@ -706,7 +729,7 @@ class ChatController extends Notifier<ChatState> {
     final api = _api;
     if (api == null) return;
     try {
-      await api.unrevertSession(sessionId);
+      await api.unrevertSession(sessionId, directory: _directory);
       ocLog('chat', 'unrevert ok session=$sessionId');
       if (!ref.mounted) return;
       state = state.copyWith(clearRevert: true);
@@ -750,6 +773,7 @@ class ChatController extends Notifier<ChatState> {
         sessionId,
         providerID: state.model?.providerID,
         modelID: state.model?.modelID,
+        directory: _directory,
       );
       ocLog('chat', 'summarize requested session=$sessionId');
     } catch (e) {
@@ -762,7 +786,7 @@ class ChatController extends Notifier<ChatState> {
     final api = _api;
     if (api == null) return;
     try {
-      await api.shareSession(sessionId, share);
+      await api.shareSession(sessionId, share, directory: _directory);
       ocLog('chat', 'share=${share ? 'on' : 'off'} session=$sessionId');
     } catch (e) {
       ocLog('chat', 'share failed: $e');

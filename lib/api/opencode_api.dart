@@ -64,22 +64,34 @@ class OcApi {
           'authorization': 'Basic ${base64Encode(utf8.encode('opencode:$password'))}',
       };
 
-  Uri _uri(String path, [Map<String, String>? query]) => base.replace(
-        path: '${base.path.replaceAll(RegExp(r'/+$'), '')}$path',
-        queryParameters: query == null || query.isEmpty ? null : query,
-      );
+  Uri _uri(String path, [Map<String, String>? query, String? directory]) {
+    final params = <String, String>{
+      ...?query,
+      if (directory != null && directory.isNotEmpty) 'directory': directory,
+    };
+    return base.replace(
+      path: '${base.path.replaceAll(RegExp(r'/+$'), '')}$path',
+      queryParameters: params.isEmpty ? null : params,
+    );
+  }
 
-  Future<dynamic> _send(String method, String path, {Object? body, Map<String, String>? query}) async {
+  Future<dynamic> _send(String method, String path,
+      {Object? body, Map<String, String>? query, String? directory}) async {
     final started = DateTime.now();
-    final uri = _uri(path, query);
+    final uri = _uri(path, query, directory);
     ocLog('api', '→ $method ${uri.toString()}');
     try {
       final req = http.Request(method, uri);
       req.headers.addAll(_headers(body != null));
       if (body != null) req.body = jsonEncode(body);
       final streamed = await _http.send(req).timeout(const Duration(seconds: 60));
-      final text = await streamed.stream.bytesToString();
       final ms = DateTime.now().difference(started).inMilliseconds;
+      if (streamed.statusCode == 204) {
+        await streamed.stream.listen(null).cancel();
+        ocLog('api', '✓ $method $path 204 ${ms}ms');
+        return null;
+      }
+      final text = await streamed.stream.bytesToString().timeout(const Duration(seconds: 60));
       if (streamed.statusCode >= 400) {
         var message = text;
         try {
@@ -136,39 +148,39 @@ class OcApi {
     return OcSession.fromRaw((raw as Map).cast<String, dynamic>());
   }
 
-  Future<OcSession> session(String id) async {
-    final raw = await _send('GET', '/session/$id');
+  Future<OcSession> session(String id, {String? directory}) async {
+    final raw = await _send('GET', '/session/$id', directory: directory);
     return OcSession.fromRaw((raw as Map).cast<String, dynamic>());
   }
 
-  Future<OcSession> forkSession(String sessionID, {String? messageID}) async {
-    final raw = await _send('POST', '/session/$sessionID/fork', body: {
+  Future<OcSession> forkSession(String sessionID, {String? messageID, String? directory}) async {
+    final raw = await _send('POST', '/session/$sessionID/fork', directory: directory, body: {
       if (messageID != null && messageID.isNotEmpty) 'messageID': messageID,
     });
     return OcSession.fromRaw((raw as Map).cast<String, dynamic>());
   }
 
-  Future<OcSession> revertSession(String sessionID, String messageID, {String? partID}) async {
-    final raw = await _send('POST', '/session/$sessionID/revert', body: {
+  Future<OcSession> revertSession(String sessionID, String messageID, {String? partID, String? directory}) async {
+    final raw = await _send('POST', '/session/$sessionID/revert', directory: directory, body: {
       'messageID': messageID,
       if (partID != null && partID.isNotEmpty) 'partID': partID,
     });
     return OcSession.fromRaw((raw as Map).cast<String, dynamic>());
   }
 
-  Future<OcSession> unrevertSession(String sessionID) async {
-    final raw = await _send('POST', '/session/$sessionID/unrevert');
+  Future<OcSession> unrevertSession(String sessionID, {String? directory}) async {
+    final raw = await _send('POST', '/session/$sessionID/unrevert', directory: directory);
     return OcSession.fromRaw((raw as Map).cast<String, dynamic>());
   }
 
-  Future<void> summarizeSession(String sessionID, {String? providerID, String? modelID}) =>
-      _send('POST', '/session/$sessionID/summarize', body: {
+  Future<void> summarizeSession(String sessionID, {String? providerID, String? modelID, String? directory}) =>
+      _send('POST', '/session/$sessionID/summarize', directory: directory, body: {
         if (providerID != null && providerID.isNotEmpty) 'providerID': providerID,
         if (modelID != null && modelID.isNotEmpty) 'modelID': modelID,
       });
 
-  Future<void> shareSession(String sessionID, bool share) =>
-      _send(share ? 'POST' : 'DELETE', '/session/$sessionID/share');
+  Future<void> shareSession(String sessionID, bool share, {String? directory}) =>
+      _send(share ? 'POST' : 'DELETE', '/session/$sessionID/share', directory: directory);
 
   Future<void> deleteMessage(String sessionID, String messageID) =>
       _send('DELETE', '/session/$sessionID/message/$messageID');
@@ -272,8 +284,8 @@ class OcApi {
     }
   }
 
-  Future<List<OcMessage>> messages(String sessionID) async {
-    final raw = await _send('GET', '/session/$sessionID/message');
+  Future<List<OcMessage>> messages(String sessionID, {String? directory}) async {
+    final raw = await _send('GET', '/session/$sessionID/message', directory: directory);
     final list = raw is Map ? (raw['data'] as List? ?? const []) : (raw as List? ?? const []);
     return list
         .whereType<Map>()
@@ -289,8 +301,9 @@ class OcApi {
     OcModelRef? model,
     String? agent,
     String? variant,
+    String? directory,
   }) async {
-    await _send('POST', '/session/$sessionID/prompt_async', body: {
+    await _send('POST', '/session/$sessionID/prompt_async', directory: directory, body: {
       'messageID': ?messageID,
       if (model != null) 'model': model.toJson(),
       if (agent != null && agent.isNotEmpty) 'agent': agent,
@@ -303,8 +316,8 @@ class OcApi {
   }
 
   Future<void> command(String sessionID, String command, String arguments,
-      {String? agent, OcModelRef? model, String? messageID}) async {
-    await _send('POST', '/session/$sessionID/command', body: {
+      {String? agent, OcModelRef? model, String? messageID, String? directory}) async {
+    await _send('POST', '/session/$sessionID/command', directory: directory, body: {
       'command': command,
       'arguments': arguments,
       if (agent != null && agent.isNotEmpty) 'agent': agent,
@@ -313,45 +326,47 @@ class OcApi {
     });
   }
 
-  Future<void> abort(String sessionID) => _send('POST', '/session/$sessionID/abort');
+  Future<void> abort(String sessionID, {String? directory}) =>
+      _send('POST', '/session/$sessionID/abort', directory: directory);
 
-  Future<Map<String, dynamic>> statuses() async {
-    final raw = await _send('GET', '/session/status');
+  Future<Map<String, dynamic>> statuses({String? directory}) async {
+    final raw = await _send('GET', '/session/status', directory: directory);
     return (raw as Map? ?? const {}).cast<String, dynamic>();
   }
 
-  Future<List<Map<String, dynamic>>> todos(String sessionID) async {
-    final raw = await _send('GET', '/session/$sessionID/todo');
+  Future<List<Map<String, dynamic>>> todos(String sessionID, {String? directory}) async {
+    final raw = await _send('GET', '/session/$sessionID/todo', directory: directory);
     final list = raw is List ? raw : const [];
     return list.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
   }
 
-  Future<List<OcPermission>> permissions() async {
-    final raw = await _send('GET', '/permission');
+  Future<List<OcPermission>> permissions({String? directory}) async {
+    final raw = await _send('GET', '/permission', directory: directory);
     return (raw as List? ?? const [])
         .whereType<Map>()
         .map((e) => OcPermission.fromJson(e.cast<String, dynamic>()))
         .toList();
   }
 
-  Future<void> replyPermission(String requestID, String reply, {String? message}) =>
-      _send('POST', '/permission/$requestID/reply', body: {
+  Future<void> replyPermission(String requestID, String reply, {String? message, String? directory}) =>
+      _send('POST', '/permission/$requestID/reply', directory: directory, body: {
         'reply': reply,
         if (message != null && message.isNotEmpty) 'message': message,
       });
 
-  Future<List<OcQuestionRequest>> questions() async {
-    final raw = await _send('GET', '/question');
+  Future<List<OcQuestionRequest>> questions({String? directory}) async {
+    final raw = await _send('GET', '/question', directory: directory);
     return (raw as List? ?? const [])
         .whereType<Map>()
         .map((e) => OcQuestionRequest.fromJson(e.cast<String, dynamic>()))
         .toList();
   }
 
-  Future<void> replyQuestion(String requestID, List<List<String>> answers) =>
-      _send('POST', '/question/$requestID/reply', body: {'answers': answers});
+  Future<void> replyQuestion(String requestID, List<List<String>> answers, {String? directory}) =>
+      _send('POST', '/question/$requestID/reply', directory: directory, body: {'answers': answers});
 
-  Future<void> rejectQuestion(String requestID) => _send('POST', '/question/$requestID/reject');
+  Future<void> rejectQuestion(String requestID, {String? directory}) =>
+      _send('POST', '/question/$requestID/reject', directory: directory);
 
   Future<List<OcAgent>> agents() async {
     final raw = await _send('GET', '/agent');
@@ -361,8 +376,8 @@ class OcApi {
         .toList();
   }
 
-  Future<List<OcCommand>> commands() async {
-    final raw = await _send('GET', '/command');
+  Future<List<OcCommand>> commands({String? directory}) async {
+    final raw = await _send('GET', '/command', directory: directory);
     return (raw as List? ?? const [])
         .whereType<Map>()
         .map((e) => OcCommand.fromJson(e.cast<String, dynamic>()))
@@ -418,8 +433,8 @@ class OcApi {
 
     Future<void> pump() async {
       try {
-        ocLog('sse', 'connecting ${_uri('/event')}');
-        final req = http.Request('GET', _uri('/event'));
+        ocLog('sse', 'connecting ${_uri('/global/event')}');
+        final req = http.Request('GET', _uri('/global/event'));
         req.headers.addAll(_headers(false));
         final response = await client.send(req);
         if (cancelled) return;
@@ -445,9 +460,11 @@ class OcApi {
             try {
               final decoded = jsonDecode(payload);
               if (decoded is Map && !cancelled) {
+                final rawEvent = decoded['payload'] is Map ? decoded['payload'] as Map : decoded;
+                final event = rawEvent.cast<String, dynamic>();
                 count++;
-                if (count <= 5 || count % 50 == 0) ocLog('sse', 'event #$count ${decoded['type']}');
-                controller.add(decoded.cast<String, dynamic>());
+                if (count <= 5 || count % 50 == 0) ocLog('sse', 'event #$count ${event['type']}');
+                controller.add(event);
               }
             } catch (e) {
               ocLog('sse', 'bad payload: $e');
