@@ -25,67 +25,13 @@
 
 ## ✨ 功能亮点
 
-<table>
-<tr>
-<td width="34%" align="center"><img src="docs/screenshots/25-40-50.jpg" width="260" alt="Agent 工作流"></td>
-<td width="66%" valign="middle">
+<img src="docs/readme/workflow-zh.jpg" width="100%" alt="看得清每一步：思考、读取、编辑、运行分步展示，可展开查看；编辑步骤直接标出增删行数；实时显示输出速度和上下文用量；权限请求与提问以卡片形式处理">
 
-### 看得清每一步
+<img src="docs/readme/touch-zh.jpg" width="100%" alt="为触屏设计：常用任务一键开始；支持拍照和图片输入；支持斜杠命令、随时停止；从任意消息分叉或回退，长对话可压缩">
 
-- 思考、读取、编辑、运行分步展示，可展开查看
-- 编辑步骤直接标出增删行数
-- 实时显示输出速度和上下文用量
-- 权限请求与提问以卡片形式处理
+<img src="docs/readme/models-zh.jpg" width="100%" alt="模型自由：会话内随时切换模型；标注思考、识图能力和上下文长度；可添加自定义服务商并拉取模型列表">
 
-</td>
-</tr>
-</table>
-
-<table>
-<tr>
-<td width="66%" valign="middle">
-
-### 为触屏设计
-
-- 常用任务一键开始
-- 支持拍照和图片输入
-- 支持斜杠命令、随时停止
-- 从任意消息分叉或回退，长对话可压缩
-
-</td>
-<td width="34%" align="center"><img src="docs/screenshots/26-09-00.jpg" width="260" alt="新建会话"></td>
-</tr>
-</table>
-
-<table>
-<tr>
-<td width="34%" align="center"><img src="docs/screenshots/26-19-20.jpg" width="260" alt="模型选择"></td>
-<td width="66%" valign="middle">
-
-### 模型自由
-
-- 会话内随时切换模型
-- 标注思考、识图能力和上下文长度
-- 可添加自定义服务商并拉取模型列表
-
-</td>
-</tr>
-</table>
-
-<table>
-<tr>
-<td width="66%" valign="middle">
-
-### 随身工作台
-
-- 会话按日期整理，支持按标题或目录搜索
-- 内置 xterm 终端，直达容器 bash
-- 前台服务保活，附带各厂商后台权限引导
-
-</td>
-<td width="34%" align="center"><img src="docs/screenshots/29-48-09.jpg" width="260" alt="会话列表"></td>
-</tr>
-</table>
+<img src="docs/readme/workspace-zh.jpg" width="100%" alt="随身工作台：会话按日期整理，支持按标题或目录搜索；内置 xterm 终端，直达容器 bash；前台服务保活，附带各厂商后台权限引导">
 
 > 🔌 不想在手机上跑？也可以连接**远程 OpenCode 服务**。
 
@@ -95,14 +41,7 @@
 
 主题色、背景图与模糊、玻璃透明度、高光亮度、触感反馈，都可以调。
 
-<table>
-<tr>
-<td width="25%" align="center"><img src="docs/screenshots/25-48-03.jpg" alt="深海蓝"><br><sub>深海蓝</sub></td>
-<td width="25%" align="center"><img src="docs/screenshots/28-39-71.jpg" alt="翠绿"><br><sub>翠绿</sub></td>
-<td width="25%" align="center"><img src="docs/screenshots/28-42-49.jpg" alt="赤红"><br><sub>赤红</sub></td>
-<td width="25%" align="center"><img src="docs/screenshots/29-39-24.jpg" alt="自定义背景"><br><sub>自定义背景</sub></td>
-</tr>
-</table>
+<img src="docs/readme/themes-zh.jpg" width="100%" alt="主题色与自定义背景">
 
 <a id="start"></a>
 

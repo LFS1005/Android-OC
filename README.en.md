@@ -25,67 +25,13 @@
 
 ## ✨ Highlights
 
-<table>
-<tr>
-<td width="34%" align="center"><img src="docs/screenshots/25-40-50.jpg" width="260" alt="Agent workflow"></td>
-<td width="66%" valign="middle">
+<img src="docs/readme/workflow-en.jpg" width="100%" alt="See every step: Thinking, reads, edits and commands as expandable steps; Added and removed line counts on edits; Live output speed and context usage; Cards for permission requests and questions">
 
-### See every step
+<img src="docs/readme/touch-en.jpg" width="100%" alt="Built for touch: Quick-start prompts; Camera and image input; Slash commands and stop at any time; Fork or revert from a message, compact long chats">
 
-- Thinking, reads, edits and commands as expandable steps
-- Added and removed line counts on edits
-- Live output speed and context usage
-- Cards for permission requests and questions
+<img src="docs/readme/models-en.jpg" width="100%" alt="Your choice of model: Switch models inside a session; Reasoning, vision and context labels; Add custom providers and fetch their model lists">
 
-</td>
-</tr>
-</table>
-
-<table>
-<tr>
-<td width="66%" valign="middle">
-
-### Built for touch
-
-- Quick-start prompts
-- Camera and image input
-- Slash commands and stop at any time
-- Fork or revert from a message, compact long chats
-
-</td>
-<td width="34%" align="center"><img src="docs/screenshots/26-09-00.jpg" width="260" alt="New session"></td>
-</tr>
-</table>
-
-<table>
-<tr>
-<td width="34%" align="center"><img src="docs/screenshots/26-19-20.jpg" width="260" alt="Model picker"></td>
-<td width="66%" valign="middle">
-
-### Your choice of model
-
-- Switch models inside a session
-- Reasoning, vision and context labels
-- Add custom providers and fetch their model lists
-
-</td>
-</tr>
-</table>
-
-<table>
-<tr>
-<td width="66%" valign="middle">
-
-### A pocket workspace
-
-- Sessions grouped by date, searchable by title or directory
-- Built-in xterm terminal into the container
-- Foreground service with vendor-specific permission guide
-
-</td>
-<td width="34%" align="center"><img src="docs/screenshots/29-48-09.jpg" width="260" alt="Session list"></td>
-</tr>
-</table>
+<img src="docs/readme/workspace-en.jpg" width="100%" alt="A pocket workspace: Sessions grouped by date, searchable by title or directory; Built-in xterm terminal into the container; Foreground service with vendor-specific permission guide">
 
 > 🔌 You can also connect to a **remote OpenCode server**.
 
@@ -95,14 +41,7 @@
 
 Accent color, background image and blur, glass transparency, highlight and haptics are adjustable.
 
-<table>
-<tr>
-<td width="25%" align="center"><img src="docs/screenshots/25-48-03.jpg" alt="Blue"><br><sub>Blue</sub></td>
-<td width="25%" align="center"><img src="docs/screenshots/28-39-71.jpg" alt="Green"><br><sub>Green</sub></td>
-<td width="25%" align="center"><img src="docs/screenshots/28-42-49.jpg" alt="Red"><br><sub>Red</sub></td>
-<td width="25%" align="center"><img src="docs/screenshots/29-39-24.jpg" alt="Custom background"><br><sub>Custom background</sub></td>
-</tr>
-</table>
+<img src="docs/readme/themes-en.jpg" width="100%" alt="Accent colors and custom background">
 
 <a id="start"></a>
 
