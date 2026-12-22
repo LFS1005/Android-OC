@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../api/models.dart';
 import '../feel/feel.dart';
+import '../l10n/app_strings.dart';
 import '../theme/app_theme.dart';
 import 'dsh_ui_view.dart';
 import 'image_viewer.dart';
@@ -40,7 +41,7 @@ class _MessageViewState extends State<MessageView> {
   void _copy(BuildContext context) {
     Clipboard.setData(ClipboardData(text: widget.message.plainText));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已复制'), duration: Duration(milliseconds: 1200)),
+      SnackBar(content: Text(context.tr('已复制')), duration: const Duration(milliseconds: 1200)),
     );
   }
 
@@ -62,7 +63,7 @@ class _MessageViewState extends State<MessageView> {
                   children: [
                     Icon(Icons.text_fields_rounded, size: 18, color: OcColors.accent),
                     SizedBox(width: 8),
-                    Text('选择文本', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                    Text(context.tr('选择文本'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -82,16 +83,16 @@ class _MessageViewState extends State<MessageView> {
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: text));
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('已复制'), duration: Duration(milliseconds: 1200)),
+                          SnackBar(content: Text(context.tr('已复制')), duration: const Duration(milliseconds: 1200)),
                         );
                       },
                       icon: const Icon(Icons.copy_rounded, size: 16),
-                      label: const Text('复制全文'),
+                      label: Text(context.tr('复制全文')),
                     ),
                     const SizedBox(width: 4),
                     TextButton(
                       onPressed: () => Navigator.pop(dialogContext),
-                      child: const Text('关闭'),
+                      child: Text(context.tr('关闭')),
                     ),
                   ],
                 ),
@@ -123,10 +124,10 @@ class _MessageViewState extends State<MessageView> {
                   children: [
                     Icon(Icons.auto_awesome_rounded, size: 16, color: OcColors.accent),
                     const SizedBox(width: 8),
-                    const Text('AI 消息', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    Text(context.tr('AI 消息'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                     const Spacer(),
                     Text(
-                      '${message.plainText.length} 字',
+                      context.tx('${message.plainText.length} 字', '${message.plainText.length} chars'),
                       style: const TextStyle(fontSize: 11.5, color: OcColors.faint),
                     ),
                   ],
@@ -134,8 +135,9 @@ class _MessageViewState extends State<MessageView> {
               ),
               ListTile(
                 leading: const Icon(Icons.text_fields_rounded, size: 20),
-                title: const Text('选择文本', style: TextStyle(fontSize: 14)),
-                subtitle: const Text('长按可选择部分内容', style: TextStyle(fontSize: 11.5, color: OcColors.muted)),
+                title: Text(context.tr('选择文本'), style: const TextStyle(fontSize: 14)),
+                subtitle: Text(context.tr('长按可选择部分内容'),
+                    style: const TextStyle(fontSize: 11.5, color: OcColors.muted)),
                 onTap: () {
                   Feel.tap();
                   Navigator.pop(sheetContext);
@@ -144,7 +146,7 @@ class _MessageViewState extends State<MessageView> {
               ),
               ListTile(
                 leading: const Icon(Icons.copy_rounded, size: 20),
-                title: const Text('复制全文', style: TextStyle(fontSize: 14)),
+                title: Text(context.tr('复制全文'), style: const TextStyle(fontSize: 14)),
                 onTap: () {
                   Feel.tap();
                   Navigator.pop(sheetContext);
@@ -154,7 +156,7 @@ class _MessageViewState extends State<MessageView> {
               if (widget.onFork != null)
                 ListTile(
                   leading: const Icon(Icons.fork_right_rounded, size: 20),
-                  title: const Text('从这里 Fork 会话', style: TextStyle(fontSize: 14)),
+                  title: Text(context.tr('从这里 Fork 会话'), style: const TextStyle(fontSize: 14)),
                   onTap: () {
                     Feel.tap();
                     Navigator.pop(sheetContext);
@@ -165,7 +167,7 @@ class _MessageViewState extends State<MessageView> {
               if (widget.onRegenerate != null)
                 ListTile(
                   leading: const Icon(Icons.refresh_rounded, size: 20),
-                  title: const Text('重新生成', style: TextStyle(fontSize: 14)),
+                  title: Text(context.tr('重新生成'), style: const TextStyle(fontSize: 14)),
                   onTap: () {
                     Feel.tap();
                     Navigator.pop(sheetContext);
@@ -281,8 +283,9 @@ class _UserMessage extends StatelessWidget {
             children: [
               ListTile(
                 leading: const Icon(Icons.undo_rounded, size: 20),
-                title: const Text('撤回并填入输入框', style: TextStyle(fontSize: 14)),
-                subtitle: const Text('撤回这条消息及其后的内容', style: TextStyle(fontSize: 11.5, color: OcColors.muted)),
+                title: Text(context.tr('撤回并填入输入框'), style: const TextStyle(fontSize: 14)),
+                subtitle: Text(context.tr('撤回这条消息及其后的内容'),
+                    style: const TextStyle(fontSize: 11.5, color: OcColors.muted)),
                 onTap: () {
                   Feel.tap();
                   Navigator.pop(sheetContext);
@@ -379,9 +382,9 @@ class _UserMessage extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _QuietAction(icon: Icons.copy_rounded, tooltip: '复制', onTap: onCopy),
+                        _QuietAction(icon: Icons.copy_rounded, tooltip: context.tr('复制'), onTap: onCopy),
                         if (onRevert != null)
-                          _QuietAction(icon: Icons.undo_rounded, tooltip: '撤回并填入输入框', onTap: onRevert),
+                          _QuietAction(icon: Icons.undo_rounded, tooltip: context.tr('撤回并填入输入框'), onTap: onRevert),
                       ],
                     ),
                   )
@@ -458,13 +461,13 @@ class _AssistantMessageState extends State<_AssistantMessage> {
         case 'file':
           children.add(_FileRow(
             key: key,
-            name: part['filename']?.toString() ?? part['name']?.toString() ?? '文件',
+            name: part['filename']?.toString() ?? part['name']?.toString() ?? context.tr('文件'),
             detail: part['url']?.toString() ?? part['mime']?.toString() ?? '',
           ));
           lastWasProcess = true;
         case 'patch':
           final files = (part['files'] as List? ?? const []).map((e) => '$e').join(', ');
-          children.add(_FileRow(key: key, name: files.isEmpty ? '代码修改' : files, detail: 'patch'));
+          children.add(_FileRow(key: key, name: files.isEmpty ? context.tr('代码修改') : files, detail: 'patch'));
           lastWasProcess = true;
         default:
           break;
@@ -472,7 +475,7 @@ class _AssistantMessageState extends State<_AssistantMessage> {
     }
     final error = (message.info['error'] as Map?)?.cast<String, dynamic>();
     if (error != null) {
-      final msg = (error['data'] as Map?)?['message'] ?? error['name'] ?? '模型调用失败';
+      final msg = (error['data'] as Map?)?['message'] ?? error['name'] ?? context.tr('模型调用失败');
       children.add(Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
@@ -511,16 +514,16 @@ class _AssistantMessageState extends State<_AssistantMessage> {
                     padding: const EdgeInsets.only(top: 4),
                     child: Row(
                       children: [
-                        _QuietAction(icon: Icons.copy_rounded, tooltip: '复制', onTap: widget.onCopy),
+                        _QuietAction(icon: Icons.copy_rounded, tooltip: context.tr('复制'), onTap: widget.onCopy),
                         if (widget.onFork != null)
                           _QuietAction(
                             icon: Icons.fork_right_rounded,
-                            tooltip: '从这里 Fork 会话',
+                            tooltip: context.tr('从这里 Fork 会话'),
                             onTap: widget.onFork,
                             busy: widget.forking,
                           ),
                         if (widget.onRegenerate != null)
-                          _QuietAction(icon: Icons.refresh_rounded, tooltip: '重新生成', onTap: widget.onRegenerate),
+                          _QuietAction(icon: Icons.refresh_rounded, tooltip: context.tr('重新生成'), onTap: widget.onRegenerate),
                       ],
                     ),
                   )
@@ -570,7 +573,7 @@ class _ThinkingPillState extends State<_ThinkingPill> {
           ),
           const SizedBox(width: 8),
           Text(
-            widget.active ? '思考中' : '思考',
+            widget.active ? context.tr('思考中') : context.tr('思考'),
             style: const TextStyle(color: OcColors.muted, fontSize: 14, height: 1.3),
           ),
           if (preview.isNotEmpty) ...[
@@ -725,14 +728,14 @@ class _ToolDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final blocks = <Widget>[];
     if (info.inputText.isNotEmpty) {
-      blocks.add(_CodeWell(label: '输入', text: info.inputText));
+      blocks.add(_CodeWell(label: context.tr('输入'), text: info.inputText));
     }
     if (info.outputText.isNotEmpty) {
       if (blocks.isNotEmpty) blocks.add(const SizedBox(height: 8));
-      blocks.add(_CodeWell(label: info.status == 'error' ? '错误' : '输出', text: info.outputText, danger: info.status == 'error'));
+      blocks.add(_CodeWell(label: info.status == 'error' ? context.tr('错误') : context.tr('输出'), text: info.outputText, danger: info.status == 'error'));
     }
     if (blocks.isEmpty) {
-      blocks.add(const Text('无详细内容', style: TextStyle(color: OcColors.faint, fontSize: 12.5)));
+      blocks.add(Text(context.tr('无详细内容'), style: const TextStyle(color: OcColors.faint, fontSize: 12.5)));
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: blocks);
   }
@@ -791,7 +794,7 @@ class _FileRow extends StatelessWidget {
         children: [
           const _Lead(child: _GlyphBox(color: OcColors.info, icon: Icons.attach_file_rounded)),
           const SizedBox(width: 8),
-          const Text('文件', style: TextStyle(color: OcColors.muted, fontSize: 14, height: 1.3)),
+          Text(context.tr('文件'), style: const TextStyle(color: OcColors.muted, fontSize: 14, height: 1.3)),
           const _StreamDot(),
           Expanded(
             child: Text(
@@ -959,7 +962,7 @@ class _ToolInfo {
     final output = (state['output'] ?? state['error'] ?? '').toString();
     final title = state['title']?.toString() ?? '';
     final lower = name.toLowerCase();
-    var verb = '工具';
+    var verb = trg('工具', 'tool');
     var summary = title;
     var code = false;
     var icon = Icons.build_outlined;
@@ -974,18 +977,18 @@ class _ToolInfo {
     }
 
     if (lower == 'bash' || lower == 'shell') {
-      verb = '运行';
+      verb = trg('运行', 'run');
       summary = (inputMap['command'] ?? title).toString();
       code = true;
       icon = Icons.terminal_rounded;
       color = OcColors.info;
     } else if (lower == 'read' || lower == 'read_image') {
-      verb = '读取';
+      verb = trg('读取', 'read');
       summary = pathOf();
       icon = Icons.description_outlined;
       color = OcColors.info;
     } else if (lower == 'write' || lower == 'edit') {
-      verb = '编辑';
+      verb = trg('编辑', 'edit');
       summary = pathOf();
       icon = Icons.edit_outlined;
       color = OcColors.amber;
@@ -1007,36 +1010,36 @@ class _ToolInfo {
         removed = counts.$2;
       }
     } else if (lower.contains('grep') || lower.contains('glob') || lower == 'search') {
-      verb = '搜索';
+      verb = trg('搜索', 'search');
       final pattern = (inputMap['pattern'] ?? inputMap['query'] ?? '').toString();
       final path = (inputMap['path'] ?? '').toString();
       summary = pattern.isEmpty ? title : (path.isEmpty ? pattern : '$pattern · $path');
       icon = Icons.search_rounded;
       color = const Color(0xFFBEAEDE);
     } else if (lower.contains('webfetch') || lower.contains('websearch') || lower.contains('web_fetch') || lower.contains('web_search')) {
-      verb = lower.contains('search') ? '搜索' : '浏览';
+      verb = lower.contains('search') ? trg('搜索', 'search') : trg('浏览', 'browse');
       summary = (inputMap['url'] ?? inputMap['query'] ?? title).toString();
       icon = Icons.public_rounded;
       color = OcColors.green;
     } else if (lower.contains('todowrite') || lower.contains('todo')) {
-      verb = '待办';
+      verb = trg('待办', 'todo');
       final todos = inputMap['todos'];
-      summary = todos is List ? '${todos.length} 项' : title;
+      summary = todos is List ? trg('${todos.length} 项', '${todos.length} items') : title;
       icon = Icons.checklist_rounded;
       color = OcColors.green;
     } else if (lower.contains('task') || lower.contains('agent') || lower.contains('subagent')) {
-      verb = '代理';
+      verb = trg('代理', 'agent');
       summary = (inputMap['description'] ?? inputMap['subagent_type'] ?? title).toString();
       icon = Icons.smart_toy_outlined;
       color = OcColors.accent;
     } else if (lower.contains('patch')) {
-      verb = '编辑';
+      verb = trg('编辑', 'edit');
       final files = (inputMap['filePath'] ?? inputMap['files'] ?? title);
       summary = files is List ? files.join(', ') : files.toString();
       icon = Icons.edit_outlined;
       color = OcColors.amber;
     } else if (lower.contains('question')) {
-      verb = '提问';
+      verb = trg('提问', 'ask');
       summary = title;
       icon = Icons.help_outline_rounded;
       color = OcColors.accent;
@@ -1057,9 +1060,9 @@ class _ToolInfo {
     } else if (input != null) {
       inputText = '$input';
     }
-    if (inputText.length > 6000) inputText = '${inputText.substring(0, 6000)}\n… (已截断)';
+    if (inputText.length > 6000) inputText = '${inputText.substring(0, 6000)}\n… ${trg('(已截断)', '(truncated)')}';
     var out = output;
-    if (out.length > 6000) out = '${out.substring(0, 6000)}\n… (已截断)';
+    if (out.length > 6000) out = '${out.substring(0, 6000)}\n… ${trg('(已截断)', '(truncated)')}';
     return _ToolInfo(
       verb: verb,
       summary: summary.replaceAll('\n', ' ').trim(),

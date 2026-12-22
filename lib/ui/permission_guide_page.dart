@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../feel/feel.dart';
+import '../l10n/app_strings.dart';
 import '../runtime/access_bridge.dart';
 import '../theme/app_theme.dart';
 import 'liquid_glass.dart';
@@ -114,7 +115,7 @@ class _PermissionGuidePageState extends State<PermissionGuidePage> {
     if (dest == null) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(content: Text('无法打开系统设置，请手动在系统设置中允许后台运行')));
+        ..showSnackBar(SnackBar(content: Text(context.tr('无法打开系统设置，请手动在系统设置中允许后台运行'))));
     }
   }
 
@@ -139,41 +140,68 @@ class _PermissionGuidePageState extends State<PermissionGuidePage> {
 
   String _vendorLabel(String? vendor) => switch (vendor) {
         'vivo' => 'vivo / iQOO',
-        'xiaomi' => '小米 / Redmi / POCO',
-        'huawei' => '华为',
-        'honor' => '荣耀',
-        'oppo' => 'OPPO / 一加 / realme',
-        'samsung' => '三星',
-        _ => '其他 Android 设备',
+        'xiaomi' => trg('小米 / Redmi / POCO', 'Xiaomi / Redmi / POCO'),
+        'huawei' => trg('华为', 'Huawei'),
+        'honor' => trg('荣耀', 'Honor'),
+        'oppo' => trg('OPPO / 一加 / realme', 'OPPO / OnePlus / realme'),
+        'samsung' => trg('三星', 'Samsung'),
+        _ => trg('其他 Android 设备', 'Other Android devices'),
       };
 
   String _vendorBackgroundTitle(String? vendor) => switch (vendor) {
-        'vivo' => '允许后台高耗电',
-        'xiaomi' => '省电策略设为「无限制」',
-        'huawei' || 'honor' => '应用启动管理允许后台活动',
-        'oppo' => '允许后台行为',
-        'samsung' => '电池设为「不受限制」',
-        _ => '允许后台运行',
+        'vivo' => trg('允许后台高耗电', 'Allow high power usage in background'),
+        'xiaomi' => trg('省电策略设为「无限制」', 'Set battery policy to “Unrestricted”'),
+        'huawei' || 'honor' => trg('应用启动管理允许后台活动', 'Allow background activity in App launch management'),
+        'oppo' => trg('允许后台行为', 'Allow background activity'),
+        'samsung' => trg('电池设为「不受限制」', 'Set battery to “Unrestricted”'),
+        _ => trg('允许后台运行', 'Allow background running'),
       };
 
   String _vendorBackgroundPath(AccessStatus status) {
     final app = status.label;
     return switch (status.vendor) {
-      'vivo' => '电池 › 后台耗电管理 › $app › 允许后台高耗电',
-      'xiaomi' => '应用设置 › 应用管理 › $app › 省电策略 › 无限制',
-      'huawei' || 'honor' => '应用 › 应用启动管理 › $app › 关闭自动管理并允许后台活动',
-      'oppo' => '应用 › 应用管理 › $app › 耗电管理 › 允许后台运行',
-      'samsung' => '应用程序 › $app › 电池 › 不受限制',
-      _ => '应用信息 › $app › 电池 › 允许后台运行',
+      'vivo' => trg(
+          '电池 › 后台耗电管理 › $app › 允许后台高耗电',
+          'Battery › Background power management › $app › Allow high power usage',
+        ),
+      'xiaomi' => trg(
+          '应用设置 › 应用管理 › $app › 省电策略 › 无限制',
+          'App settings › App management › $app › Battery policy › Unrestricted',
+        ),
+      'huawei' || 'honor' => trg(
+          '应用 › 应用启动管理 › $app › 关闭自动管理并允许后台活动',
+          'Apps › App launch › $app › Disable auto-management and allow background activity',
+        ),
+      'oppo' => trg(
+          '应用 › 应用管理 › $app › 耗电管理 › 允许后台运行',
+          'Apps › App management › $app › Power management › Allow background running',
+        ),
+      'samsung' => trg(
+          '应用程序 › $app › 电池 › 不受限制',
+          'Apps › $app › Battery › Unrestricted',
+        ),
+      _ => trg(
+          '应用信息 › $app › 电池 › 允许后台运行',
+          'App info › $app › Battery › Allow background running',
+        ),
     };
   }
 
   String _autostartPath(AccessStatus status) {
     final app = status.label;
     return switch (status.vendor) {
-      'vivo' => '权限管理 › 自启动 › $app › 允许自启动',
-      'xiaomi' => '应用设置 › 应用管理 › $app › 自启动 › 开启',
-      _ => '应用信息 › $app › 自启动 / 后台启动',
+      'vivo' => trg(
+          '权限管理 › 自启动 › $app › 允许自启动',
+          'Permissions › Autostart › $app › Allow autostart',
+        ),
+      'xiaomi' => trg(
+          '应用设置 › 应用管理 › $app › 自启动 › 开启',
+          'App settings › App management › $app › Autostart › Enable',
+        ),
+      _ => trg(
+          '应用信息 › $app › 自启动 / 后台启动',
+          'App info › $app › Autostart / background launch',
+        ),
     };
   }
 
@@ -185,23 +213,23 @@ class _PermissionGuidePageState extends State<PermissionGuidePage> {
       _StepSpec(
         key: 'notifications',
         icon: Icons.notifications_active_rounded,
-        title: '允许发送通知',
-        subtitle: '前台服务保活通知，避免服务被系统悄悄冻结',
-        path: '系统设置 › 通知 › ${status.label} › 允许通知',
+        title: trg('允许发送通知', 'Allow notifications'),
+        subtitle: trg('前台服务保活通知，避免服务被系统悄悄冻结', 'Foreground service notification keeps the service from being frozen silently by the system'),
+        path: trg('系统设置 › 通知 › ${status.label} › 允许通知', 'System settings › Notifications › ${status.label} › Allow notifications'),
         done: status.notifications,
         busy: _busy == 'notifications',
-        actionLabel: '去开启',
+        actionLabel: trg('去开启', 'Turn on'),
         onAction: _requestNotifications,
       ),
       _StepSpec(
         key: 'battery',
         icon: Icons.battery_charging_full_rounded,
-        title: '忽略电池优化',
-        subtitle: '息屏或切到后台时，系统不限制容器进程',
-        path: '系统设置 › 电池 › 电池优化 › ${status.label} › 不优化',
+        title: trg('忽略电池优化', 'Ignore battery optimization'),
+        subtitle: trg('息屏或切到后台时，系统不限制容器进程', 'Keeps the container process unrestricted when the screen is off or the app is in the background'),
+        path: trg('系统设置 › 电池 › 电池优化 › ${status.label} › 不优化', 'System settings › Battery › Battery optimization › ${status.label} › Don’t optimize'),
         done: status.batteryExempt,
         busy: _busy == 'battery',
-        actionLabel: '去开启',
+        actionLabel: trg('去开启', 'Turn on'),
         onAction: _requestBattery,
       ),
       if (hasVendorBackground)
@@ -209,7 +237,7 @@ class _PermissionGuidePageState extends State<PermissionGuidePage> {
           key: _backgroundKey,
           icon: Icons.memory_rounded,
           title: _vendorBackgroundTitle(vendor),
-          subtitle: '${_vendorLabel(vendor)} 额外的后台省电限制',
+          subtitle: trg('${_vendorLabel(vendor)} 额外的后台省电限制', '${_vendorLabel(vendor)} extra background power restrictions'),
           path: _vendorBackgroundPath(status),
           done: _visited.contains(_backgroundKey),
           manual: true,
@@ -222,8 +250,8 @@ class _PermissionGuidePageState extends State<PermissionGuidePage> {
         _StepSpec(
           key: _autostartKey,
           icon: Icons.restart_alt_rounded,
-          title: '允许自启动',
-          subtitle: '重启手机或服务被回收后，能自动拉起后台服务',
+          title: trg('允许自启动', 'Allow autostart'),
+          subtitle: trg('重启手机或服务被回收后，能自动拉起后台服务', 'Automatically restarts the background service after a reboot or when it is reclaimed'),
           path: _autostartPath(status),
           done: _visited.contains(_autostartKey),
           manual: true,
@@ -261,13 +289,13 @@ class _PermissionGuidePageState extends State<PermissionGuidePage> {
                       child: Icon(Icons.shield_moon_rounded, color: OcColors.accent, size: 21),
                     ),
                     const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text('后台运行权限',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: 0.2)),
+                    Expanded(
+                      child: Text(context.tr('后台运行权限'),
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: 0.2)),
                     ),
                     TextButton(
                       onPressed: () => _finish(skipped: true),
-                      child: const Text('跳过', style: TextStyle(color: OcColors.muted)),
+                      child: Text(context.tr('跳过'), style: const TextStyle(color: OcColors.muted)),
                     ),
                   ],
                 ),
@@ -276,12 +304,12 @@ class _PermissionGuidePageState extends State<PermissionGuidePage> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
                   children: [
-                    const Text('让本机服务一直在后台跑',
-                        style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, height: 1.2)),
+                    Text(context.tr('让本机服务一直在后台跑'),
+                        style: const TextStyle(fontSize: 25, fontWeight: FontWeight.w800, height: 1.2)),
                     const SizedBox(height: 8),
-                    const Text(
-                      '本机 Ubuntu 和 OpenCode 要在后台持续运行。Android 会冻结后台应用，通知、电池优化和厂商省电策略都可能让服务断掉。照着下面逐项开启即可，所有 Android 品牌通用。',
-                      style: TextStyle(fontSize: 13, height: 1.55, color: OcColors.muted),
+                    Text(
+                      context.tr('本机 Ubuntu 和 OpenCode 要在后台持续运行。Android 会冻结后台应用，通知、电池优化和厂商省电策略都可能让服务断掉。照着下面逐项开启即可，所有 Android 品牌通用。'),
+                      style: const TextStyle(fontSize: 13, height: 1.55, color: OcColors.muted),
                     ),
                     if (status != null) ...[
                       const SizedBox(height: 12),
@@ -293,7 +321,7 @@ class _PermissionGuidePageState extends State<PermissionGuidePage> {
                           _InfoPill(icon: Icons.phone_android_rounded, text: status.label),
                           _InfoPill(
                             icon: Icons.check_circle_rounded,
-                            text: steps.isEmpty ? '正在检测' : '$doneCount / ${steps.length} 已开启',
+                            text: steps.isEmpty ? context.tr('正在检测') : context.tx('$doneCount / ${steps.length} 已开启', '$doneCount / ${steps.length} enabled'),
                             active: allDone,
                           ),
                         ],
@@ -308,8 +336,8 @@ class _PermissionGuidePageState extends State<PermissionGuidePage> {
                     else if (status == null)
                       _GlassNote(
                         icon: Icons.info_outline_rounded,
-                        text: '当前环境无法读取系统权限状态，请手动在系统设置中允许本应用后台运行、关闭电池优化并开启自启动。',
-                        actionLabel: '打开应用详情',
+                        text: context.tr('当前环境无法读取系统权限状态，请手动在系统设置中允许本应用后台运行、关闭电池优化并开启自启动。'),
+                        actionLabel: context.tr('打开应用详情'),
                         onAction: _openDetails,
                       )
                     else ...[
@@ -319,8 +347,8 @@ class _PermissionGuidePageState extends State<PermissionGuidePage> {
                       ],
                       _GlassNote(
                         icon: Icons.layers_outlined,
-                        text: '已经开完还没生效？点这里打开应用详情再确认一次；本页随时可从「设置 › 后台运行权限」重新进入。',
-                        actionLabel: '打开应用详情',
+                        text: context.tr('已经开完还没生效？点这里打开应用详情再确认一次；本页随时可从「设置 › 后台运行权限」重新进入。'),
+                        actionLabel: context.tr('打开应用详情'),
                         onAction: _openDetails,
                       ),
                     ],
@@ -340,7 +368,7 @@ class _PermissionGuidePageState extends State<PermissionGuidePage> {
                     ),
                     onPressed: allDone ? () => _finish() : null,
                     icon: Icon(allDone ? Icons.check_rounded : Icons.lock_clock_rounded, size: 20),
-                    label: Text(allDone ? '完成，继续' : '开启上面各项后继续',
+                    label: Text(allDone ? context.tr('完成，继续') : context.tr('开启上面各项后继续'),
                         style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
                   ),
                 ),
@@ -469,7 +497,8 @@ class _StepCard extends StatelessWidget {
         ),
         onPressed: null,
         icon: const Icon(Icons.check_rounded, size: 18),
-        label: Text(step.manual ? '已确认开启' : '已开启', style: const TextStyle(fontWeight: FontWeight.w600)),
+        label: Text(step.manual ? trg('已确认开启', 'Confirmed enabled') : trg('已开启', 'Enabled'),
+            style: const TextStyle(fontWeight: FontWeight.w600)),
       );
     }
     if (step.manual && step.opened) {
@@ -480,14 +509,14 @@ class _StepCard extends StatelessWidget {
               style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
               onPressed: step.busy ? null : step.onConfirm,
               icon: const Icon(Icons.task_alt_rounded, size: 18),
-              label: const Text('我已开启', style: TextStyle(fontWeight: FontWeight.w700)),
+              label: Text(trg('我已开启', "I've enabled it"), style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
           ),
           const SizedBox(width: 8),
           OutlinedButton(
             style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
             onPressed: step.busy ? null : step.onAction,
-            child: const Text('再去一次'),
+            child: Text(trg('再去一次', 'Open again')),
           ),
         ],
       );
@@ -498,7 +527,7 @@ class _StepCard extends StatelessWidget {
       icon: step.busy
           ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
           : Icon(step.manual ? Icons.open_in_new_rounded : Icons.arrow_forward_rounded, size: 18),
-      label: Text(step.manual ? '去设置' : (step.actionLabel ?? '去开启'),
+      label: Text(step.manual ? trg('去设置', 'Open settings') : (step.actionLabel ?? trg('去开启', 'Turn on')),
           style: const TextStyle(fontWeight: FontWeight.w700)),
     );
   }
@@ -513,7 +542,7 @@ class _StatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = done ? OcColors.green : (manual ? OcColors.amber : OcColors.faint);
-    final text = done ? '已开启' : (manual ? '待确认' : '未开启');
+    final text = done ? context.tr('已开启') : (manual ? context.tr('待确认') : context.tr('未开启'));
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(

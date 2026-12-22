@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/models.dart';
 import '../feel/feel.dart';
+import '../l10n/app_strings.dart';
 import '../state/appearance_state.dart';
 import '../state/sessions_state.dart';
 import '../theme/app_theme.dart';
@@ -73,37 +74,37 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
                         child: Icon(Icons.terminal_rounded, size: 19, color: OcColors.onAccent),
                       ),
                       const SizedBox(width: 10),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('OpenCode', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                            Text('会话', style: TextStyle(color: OcColors.muted, fontSize: 11.5)),
+                            const Text('OpenCode', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                            Text(context.tr('会话'), style: const TextStyle(color: OcColors.muted, fontSize: 11.5)),
                           ],
                         ),
                       ),
                       _headerAction(
                         icon: Icons.terminal_rounded,
-                        tooltip: '终端',
+                        tooltip: context.tr('终端'),
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(builder: (_) => const TerminalPage()),
                         ),
                       ),
                       _headerAction(
                         icon: Icons.bug_report_outlined,
-                        tooltip: '调试',
+                        tooltip: context.tr('调试'),
                         onTap: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(builder: (_) => const DebugPage()),
                         ),
                       ),
                       _headerAction(
                         icon: Icons.refresh_rounded,
-                        tooltip: '刷新',
+                        tooltip: context.tr('刷新'),
                         onTap: sessions.loading ? null : () => ref.read(sessionsProvider.notifier).refresh(),
                       ),
                       _headerAction(
                         icon: Icons.settings_outlined,
-                        tooltip: '设置',
+                        tooltip: context.tr('设置'),
                         onTap: () => _openSettings(context),
                       ),
                     ],
@@ -119,7 +120,7 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
                     controller: _search,
                     onChanged: (v) => setState(() => _query = v.trim()),
                     decoration: InputDecoration(
-                      hintText: '搜索会话或目录',
+                      hintText: context.tr('搜索会话或目录'),
                       filled: false,
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
@@ -172,14 +173,14 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
                               const SizedBox(height: 16),
                               Center(
                                 child: Text(
-                                  _query.isEmpty ? '还没有会话' : '没有匹配的会话',
+                                  _query.isEmpty ? context.tr('还没有会话') : context.tr('没有匹配的会话'),
                                   style: const TextStyle(color: OcColors.muted, fontSize: 14),
                                 ),
                               ),
                               const SizedBox(height: 6),
-                              const Center(
-                                child: Text('点击右下角 + 开始新对话',
-                                    style: TextStyle(color: OcColors.muted, fontSize: 12)),
+                              Center(
+                                child: Text(context.tr('点击右下角 + 开始新对话'),
+                                    style: const TextStyle(color: OcColors.muted, fontSize: 12)),
                               ),
                             ],
                           ],
@@ -230,7 +231,7 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
                   else
                     Icon(Icons.add_rounded, size: 21, color: OcColors.onAccent),
                   const SizedBox(width: 8),
-                  Text('新对话',
+                  Text(context.tr('新对话'),
                       style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: OcColors.onAccent)),
                 ],
               ),
@@ -289,16 +290,16 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
   }
 
   static String _groupOf(int millis) {
-    if (millis <= 0) return '更早';
+    if (millis <= 0) return trg('更早', 'Earlier');
     final time = DateTime.fromMillisecondsSinceEpoch(millis);
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final day = DateTime(time.year, time.month, time.day);
     final diff = today.difference(day).inDays;
-    if (diff <= 0) return '今天';
-    if (diff == 1) return '昨天';
-    if (diff < 7) return '本周';
-    return '更早';
+    if (diff <= 0) return trg('今天', 'Today');
+    if (diff == 1) return trg('昨天', 'Yesterday');
+    if (diff < 7) return trg('本周', 'This week');
+    return trg('更早', 'Earlier');
   }
 
   void _openSettings(BuildContext context) {
@@ -328,11 +329,15 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: OcColors.surface,
-        title: const Text('重命名会话'),
-        content: TextField(controller: controller, autofocus: true, decoration: const InputDecoration(hintText: '会话标题')),
+        title: Text(context.tr('重命名会话')),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(hintText: context.tr('会话标题')),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('保存')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('取消'))),
+          FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: Text(context.tr('保存'))),
         ],
       ),
     );
@@ -346,14 +351,14 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: OcColors.surface,
-        title: const Text('删除会话？'),
-        content: Text('“${session.title}” 及其消息将被永久删除。', style: const TextStyle(color: OcColors.muted)),
+        title: Text(context.tr('删除会话？')),
+        content: Text(context.tx('“${session.title}” 及其消息将被永久删除。', '“${session.title}” and its messages will be permanently deleted.'), style: const TextStyle(color: OcColors.muted)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('取消'))),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: OcColors.red, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: Text(context.tr('删除')),
           ),
         ],
       ),
@@ -420,7 +425,7 @@ class _SessionTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      session.title.isEmpty ? '未命名会话' : session.title,
+                      session.title.isEmpty ? context.tr('未命名会话') : session.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
@@ -432,10 +437,10 @@ class _SessionTile extends StatelessWidget {
                         const SizedBox(width: 5),
                         Expanded(
                           child: Text(
-                            '${busy ? (status == 'retry' ? '重试中' : '运行中') : '空闲'}'
-                            '${session.reverted ? ' · 已撤回' : ''}'
+                            '${busy ? (status == 'retry' ? context.tr('重试中') : context.tr('运行中')) : context.tr('空闲')}'
+                            '${session.reverted ? ' · ${context.tr('已撤回')}' : ''}'
                             '${session.modelLabel.isEmpty ? '' : ' · ${session.modelLabel}'}'
-                            ' · ${session.directory.isEmpty ? '默认目录' : session.directory}',
+                            ' · ${session.directory.isEmpty ? context.tr('默认目录') : session.directory}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(color: OcColors.muted, fontSize: 11.5),
@@ -458,9 +463,11 @@ class _SessionTile extends StatelessWidget {
                       iconSize: 18,
                       icon: const Icon(Icons.more_horiz_rounded, color: OcColors.muted),
                       onSelected: (v) => v == 'rename' ? onRename() : onDelete(),
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'rename', child: Text('重命名')),
-                        PopupMenuItem(value: 'delete', child: Text('删除', style: TextStyle(color: OcColors.red))),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(value: 'rename', child: Text(context.tr('重命名'))),
+                        PopupMenuItem(
+                            value: 'delete',
+                            child: Text(context.tr('删除'), style: const TextStyle(color: OcColors.red))),
                       ],
                     ),
                   ),

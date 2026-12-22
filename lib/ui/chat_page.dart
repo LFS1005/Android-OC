@@ -12,6 +12,7 @@ import '../state/sessions_state.dart';
 import '../state/appearance_state.dart';
 import '../theme/app_theme.dart';
 import '../feel/feel.dart';
+import '../l10n/app_strings.dart';
 import 'action_cards.dart';
 import 'image_viewer.dart';
 import 'liquid_glass.dart';
@@ -172,7 +173,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   bottom: _bottomHeight + 10,
                   child: _glassCircle(
                     icon: Icons.arrow_downward_rounded,
-                    tooltip: '回到底部',
+                    tooltip: context.tr('回到底部'),
                     onTap: _jumpToBottom,
                   ),
                 ),
@@ -331,9 +332,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         children: [
           const Icon(Icons.undo_rounded, size: 16, color: OcColors.amber),
           const SizedBox(width: 8),
-          const Expanded(
-            child: Text('已撤回到该消息，后续消息已隐藏；可在输入框修改后重新发送',
-                style: TextStyle(color: OcColors.amber, fontSize: 12)),
+          Expanded(
+            child: Text(context.tr('已撤回到该消息，后续消息已隐藏；可在输入框修改后重新发送'),
+                style: const TextStyle(color: OcColors.amber, fontSize: 12)),
           ),
           TextButton(
             style: TextButton.styleFrom(
@@ -342,7 +343,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               foregroundColor: OcColors.amber,
             ),
             onPressed: () => ref.read(chatProvider(widget.sessionId).notifier).unrevert(),
-            child: const Text('恢复', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+            child: Text(context.tr('恢复'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
           ),
         ],
       ),
@@ -353,7 +354,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       BuildContext context, ChatState chat, OcSession? session, CatalogState? catalog, OcModelInfo? modelInfo) {
     final modelLabel = modelInfo?.name.isNotEmpty == true
         ? modelInfo!.name
-        : (chat.model?.modelID ?? (session?.modelLabel.isNotEmpty == true ? session!.modelLabel : '默认模型'));
+        : (chat.model?.modelID ?? (session?.modelLabel.isNotEmpty == true ? session!.modelLabel : context.tr('默认模型')));
     final ctx = modelInfo?.contextLimit ?? 0;
     final usage = _usage(chat);
     final used = usage.$1 > 0 ? usage.$1 : (session?.totalTokens ?? 0);
@@ -372,7 +373,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         children: [
           _glassCircle(
             icon: Icons.arrow_back_rounded,
-            tooltip: '返回',
+            tooltip: context.tr('返回'),
             onTap: () => Navigator.of(context).maybePop(),
           ),
           const SizedBox(width: 8),
@@ -394,7 +395,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          session == null || session.title.isEmpty ? '新对话' : session.title,
+                          session == null || session.title.isEmpty ? context.tr('新对话') : session.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, height: 1.25, color: OcColors.text),
@@ -424,7 +425,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           const SizedBox(width: 8),
           _glassCircle(
             icon: Icons.add_comment_outlined,
-            tooltip: '新建对话',
+            tooltip: context.tr('新建对话'),
             onTap: _newChat,
           ),
         ],
@@ -529,7 +530,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final created = await notifier.forkFromMessage(message.id, forkAtMessageID: forkAt);
     if (!mounted) return;
     if (created == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Fork 失败，请查看错误信息')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('Fork 失败，请查看错误信息'))));
       return;
     }
     ref.read(sessionsProvider.notifier).refresh();
@@ -542,7 +543,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final text = await notifier.revertToMessage(message.id);
     if (!mounted) return;
     if (text == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('撤回失败，请查看错误信息')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('撤回失败，请查看错误信息'))));
       return;
     }
     _input.text = text;
@@ -552,7 +553,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _armRevertBanner();
     });
     FocusScope.of(context).requestFocus(FocusNode());
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已撤回，内容已填入输入框')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('已撤回，内容已填入输入框'))));
   }
 
   void _regenerate() {
@@ -560,21 +561,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   Widget _welcome() {
-    const hints = ['解释这个仓库的结构', '修复构建错误', '为这个模块写测试'];
+    final hints = [context.tr('解释这个仓库的结构'), context.tr('修复构建错误'), context.tr('为这个模块写测试')];
     return ListView(
       padding: EdgeInsets.fromLTRB(28, _topHeight + 40, 28, _bottomHeight + 20),
       children: [
         Icon(Icons.tips_and_updates_outlined, size: 44, color: OcColors.accent),
         const SizedBox(height: 16),
-        const Center(
-          child: Text('开始对话',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: OcColors.text)),
+        Center(
+          child: Text(context.tr('开始对话'),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: OcColors.text)),
         ),
         const SizedBox(height: 6),
-        const Center(
-          child: Text('OpenCode 可以在当前项目里读取、修改和运行代码',
+        Center(
+          child: Text(context.tr('OpenCode 可以在当前项目里读取、修改和运行代码'),
               textAlign: TextAlign.center,
-              style: TextStyle(color: OcColors.muted, fontSize: 12.5, height: 1.5)),
+              style: const TextStyle(color: OcColors.muted, fontSize: 12.5, height: 1.5)),
         ),
         const SizedBox(height: 24),
         Wrap(
@@ -691,15 +692,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   String _permissionModeLabel(ChatPermissionMode mode) => switch (mode) {
-        ChatPermissionMode.chatOnly => '对话（禁用tools）',
-        ChatPermissionMode.ask => '正常询问',
-        ChatPermissionMode.autoAllow => '自动允许',
+        ChatPermissionMode.chatOnly => context.tr('对话（禁用tools）'),
+        ChatPermissionMode.ask => context.tr('正常询问'),
+        ChatPermissionMode.autoAllow => context.tr('自动允许'),
       };
 
   String _permissionModeDescription(ChatPermissionMode mode) => switch (mode) {
-        ChatPermissionMode.chatOnly => '只进行纯对话，不调用任何工具',
-        ChatPermissionMode.ask => '工具需要授权时弹出确认',
-        ChatPermissionMode.autoAllow => '自动允许工具权限申请',
+        ChatPermissionMode.chatOnly => context.tr('只进行纯对话，不调用任何工具'),
+        ChatPermissionMode.ask => context.tr('工具需要授权时弹出确认'),
+        ChatPermissionMode.autoAllow => context.tr('自动允许工具权限申请'),
       };
 
   Widget _permissionModeCapsule(ChatState chat) {
@@ -744,7 +745,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 children: [
                   Icon(Icons.security_rounded, size: 18, color: OcColors.accent),
                   const SizedBox(width: 8),
-                  const Text('权限选择', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  Text(context.tr('权限选择'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                 ],
               ),
             ),
@@ -849,10 +850,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     children: [
                       const Icon(Icons.info_outline_rounded, size: 14, color: OcColors.amber),
                       const SizedBox(width: 6),
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          '当前模型不支持图片输入，请切换到带「识图」标记的模型',
-                          style: TextStyle(fontSize: 11.5, color: OcColors.amber, height: 1.35),
+                          context.tr('当前模型不支持图片输入，请切换到带「识图」标记的模型'),
+                          style: const TextStyle(fontSize: 11.5, color: OcColors.amber, height: 1.35),
                         ),
                       ),
                     ],
@@ -932,7 +933,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   children: [
                     _composerKey(
                       icon: Icons.add_rounded,
-                      tooltip: '更多操作',
+                      tooltip: context.tr('更多操作'),
                       onTap: () => _openPlusMenu(chat),
                     ),
                     const SizedBox(width: 2),
@@ -946,8 +947,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         cursorColor: OcColors.accent,
                         textAlignVertical: TextAlignVertical.center,
                         style: const TextStyle(fontSize: 15, height: 1.35, color: OcColors.text),
-                        decoration: const InputDecoration(
-                          hintText: '给 OpenCode 发消息…',
+                        decoration: InputDecoration(
+                          hintText: context.tr('给 OpenCode 发消息…'),
                           filled: false,
                           border: InputBorder.none,
                           enabledBorder: InputBorder.none,
@@ -960,7 +961,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     if (chat.running)
                       _composerKey(
                         icon: Icons.stop_rounded,
-                        tooltip: '停止',
+                        tooltip: context.tr('停止'),
                         color: OcColors.red,
                         busy: chat.stopping,
                         onTap: chat.stopping ? null : () => ref.read(chatProvider(widget.sessionId).notifier).stop(),
@@ -968,7 +969,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     else
                       _composerKey(
                         icon: Icons.arrow_upward_rounded,
-                        tooltip: '发送',
+                        tooltip: context.tr('发送'),
                         filled: _hasText || _images.isNotEmpty,
                         busy: chat.sending,
                         onTap: (_hasText || _images.isNotEmpty) && !chat.sending ? _send : null,
@@ -1042,7 +1043,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             children: [
               ListTile(
                 leading: const Icon(Icons.image_outlined, size: 20),
-                title: const Text('添加图片', style: TextStyle(fontSize: 14)),
+                title: Text(context.tr('添加图片'), style: const TextStyle(fontSize: 14)),
                 onTap: () {
                   Feel.tap();
                   Navigator.pop(context, 'image');
@@ -1050,7 +1051,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               ),
               ListTile(
                 leading: const Icon(Icons.photo_camera_outlined, size: 20),
-                title: const Text('拍照', style: TextStyle(fontSize: 14)),
+                title: Text(context.tr('拍照'), style: const TextStyle(fontSize: 14)),
                 onTap: () {
                   Feel.tap();
                   Navigator.pop(context, 'camera');
@@ -1059,7 +1060,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               const Divider(height: 1),
               ListTile(
                 leading: const Icon(Icons.compress_rounded, size: 20),
-                title: const Text('压缩上下文', style: TextStyle(fontSize: 14)),
+                title: Text(context.tr('压缩上下文'), style: const TextStyle(fontSize: 14)),
                 onTap: () {
                   Feel.tap();
                   Navigator.pop(context, 'compact');
@@ -1067,7 +1068,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               ),
               ListTile(
                 leading: const Icon(Icons.share_outlined, size: 20),
-                title: const Text('分享会话', style: TextStyle(fontSize: 14)),
+                title: Text(context.tr('分享会话'), style: const TextStyle(fontSize: 14)),
                 onTap: () {
                   Feel.tap();
                   Navigator.pop(context, 'share');
@@ -1076,7 +1077,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               if (chat.todos.isNotEmpty)
                 ListTile(
                   leading: const Icon(Icons.checklist_rounded, size: 20),
-                  title: const Text('任务清单', style: TextStyle(fontSize: 14)),
+                  title: Text(context.tr('任务清单'), style: const TextStyle(fontSize: 14)),
                   onTap: () {
                   Feel.tap();
                   Navigator.pop(context, 'todos');
@@ -1084,7 +1085,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ),
               ListTile(
                 leading: const Icon(Icons.tune_rounded, size: 20),
-                title: const Text('管理模型', style: TextStyle(fontSize: 14)),
+                title: Text(context.tr('管理模型'), style: const TextStyle(fontSize: 14)),
                 onTap: () {
                   Feel.tap();
                   Navigator.pop(context, 'models');
@@ -1108,12 +1109,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (value == 'compact') {
       await notifier.summarize();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已请求压缩上下文，完成后自动更新')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('已请求压缩上下文，完成后自动更新'))));
       }
     } else if (value == 'share') {
       await notifier.toggleShare(true);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已开启会话分享')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('已开启会话分享'))));
       }
     } else if (value == 'todos') {
       _showTodos(chat);
@@ -1134,7 +1135,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final modelInfo = _currentModel(chat, catalog, session);
       if (modelInfo != null && !modelInfo.attachment) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('当前模型不支持图片输入，请先切换到带「识图」标记的模型')),
+          SnackBar(content: Text(context.tr('当前模型不支持图片输入，请先切换到带「识图」标记的模型'))),
         );
         return;
       }
@@ -1180,7 +1181,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       setState(() => _images.addAll(added));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('选择图片失败: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tx('选择图片失败: $e', 'Failed to pick image: $e'))));
       }
     }
   }
@@ -1200,8 +1201,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   children: [
                     Icon(Icons.memory_rounded, size: 18, color: OcColors.accent),
                     const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text('选择模型', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    Expanded(
+                      child: Text(context.tr('选择模型'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                     ),
                     TextButton.icon(
                       onPressed: () async {
@@ -1212,7 +1213,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         ref.invalidate(catalogProvider);
                       },
                       icon: const Icon(Icons.tune_rounded, size: 17),
-                      label: const Text('管理模型', style: TextStyle(fontSize: 12.5)),
+                      label: Text(context.tr('管理模型'), style: const TextStyle(fontSize: 12.5)),
                     ),
                   ],
                 ),
@@ -1222,9 +1223,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   padding: const EdgeInsets.only(bottom: 16),
                   children: [
                     ListTile(
-                      title: const Text('默认模型', style: TextStyle(fontSize: 13.5)),
-                      subtitle: const Text('使用服务器配置的默认模型',
-                          style: TextStyle(fontSize: 11.5, color: OcColors.muted)),
+                      title: Text(context.tr('默认模型'), style: const TextStyle(fontSize: 13.5)),
+                      subtitle: Text(context.tr('使用服务器配置的默认模型'),
+                          style: const TextStyle(fontSize: 11.5, color: OcColors.muted)),
                       trailing: chat.model == null
                           ? Icon(Icons.check_rounded, size: 18, color: OcColors.accent)
                           : null,
@@ -1251,7 +1252,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                     color: OcColors.green.withValues(alpha: 0.14),
                                     borderRadius: BorderRadius.circular(999),
                                   ),
-                                  child: const Text('自定义', style: TextStyle(fontSize: 9.5, color: OcColors.green)),
+                                  child: Text(context.tr('自定义'), style: const TextStyle(fontSize: 9.5, color: OcColors.green)),
                                 ),
                             ],
                           ),
@@ -1269,18 +1270,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                 ),
                                 if (model.reasoning) ...[
                                   const SizedBox(width: 6),
-                                  _Tag(label: '思考', color: OcColors.amber),
+                                  _Tag(label: context.tr('思考'), color: OcColors.amber),
                                 ],
                                 if (model.attachment) ...[
                                   const SizedBox(width: 4),
-                                  _Tag(label: '识图', color: OcColors.green),
+                                  _Tag(label: context.tr('识图'), color: OcColors.green),
                                 ],
                               ],
                             ),
                             subtitle: Text(
                               [
                                 model.id,
-                                if (model.contextLimit > 0) '${formatTokens(model.contextLimit)} 上下文',
+                                if (model.contextLimit > 0) context.tx('${formatTokens(model.contextLimit)} 上下文', '${formatTokens(model.contextLimit)} context'),
                               ].join(' · '),
                               style: const TextStyle(fontSize: 11.5, color: OcColors.muted),
                             ),
@@ -1338,7 +1339,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   children: [
                     Icon(Icons.smart_toy_outlined, size: 18, color: OcColors.accent),
                     SizedBox(width: 8),
-                    Text('选择 Agent', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    Text(context.tr('选择 Agent'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                   ],
                 ),
               ),
@@ -1401,7 +1402,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 children: [
                   Icon(Icons.checklist_rounded, size: 18, color: OcColors.accent),
                   SizedBox(width: 8),
-                  Text('任务清单', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                  Text(context.tr('任务清单'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                 ],
               ),
               const SizedBox(height: 10),

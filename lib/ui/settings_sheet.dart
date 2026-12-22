@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../feel/feel.dart';
+import '../l10n/app_strings.dart';
 import '../state/appearance_state.dart';
 import '../state/server_state.dart';
 import '../theme/app_theme.dart';
@@ -39,25 +40,27 @@ class SettingsSheet extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              const Text('设置', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+              Text(context.tr('设置'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
               const SizedBox(height: 14),
               LiquidGlass(
                 borderRadius: 24,
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   children: [
-                    _row('连接方式', isLocal ? '本机 Ubuntu 容器' : '远程服务'),
+                    _row(context.tr('连接方式'), isLocal ? context.tr('本机 Ubuntu 容器') : context.tr('远程服务')),
                     const SizedBox(height: 8),
-                    _row('服务地址', server.remoteUrl.isEmpty ? 'http://127.0.0.1:4097' : server.remoteUrl),
+                    _row(context.tr('服务地址'), server.remoteUrl.isEmpty ? 'http://127.0.0.1:4097' : server.remoteUrl),
                     const SizedBox(height: 8),
-                    _row('OpenCode 版本', server.version ?? '-'),
+                    _row(context.tr('OpenCode 版本'), server.version ?? '-'),
                     if (isLocal) ...[
                       const SizedBox(height: 8),
-                      _row('容器状态', '${server.phase}${server.message.isEmpty ? '' : ' · ${server.message}'}'),
+                      _row(context.tr('容器状态'), '${server.phase}${server.message.isEmpty ? '' : ' · ${server.message}'}'),
                     ],
                   ],
                 ),
               ),
+              const SizedBox(height: 14),
+              const _LanguageCard(),
               const SizedBox(height: 14),
               _AppearanceCard(appearance: appearance),
               const SizedBox(height: 14),
@@ -77,7 +80,7 @@ class SettingsSheet extends ConsumerWidget {
                     );
                   },
                   icon: const Icon(Icons.shield_moon_rounded, size: 19),
-                  label: const Text('后台运行权限（防冻结 / 保持连接）'),
+                  label: Text(context.tr('后台运行权限（防冻结 / 保持连接）')),
                 ),
               ),
               const SizedBox(height: 10),
@@ -90,7 +93,7 @@ class SettingsSheet extends ConsumerWidget {
                     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ProvidersPage()));
                   },
                   icon: const Icon(Icons.hub_outlined, size: 19),
-                  label: const Text('模型管理（自定义供应商 / 模型配置）'),
+                  label: Text(context.tr('模型管理（自定义供应商 / 模型配置）')),
                 ),
               ),
               const SizedBox(height: 10),
@@ -103,7 +106,7 @@ class SettingsSheet extends ConsumerWidget {
                     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const DebugPage()));
                   },
                   icon: const Icon(Icons.bug_report_outlined, size: 19),
-                  label: const Text('调试日志与运行状态'),
+                  label: Text(context.tr('调试日志与运行状态')),
                 ),
               ),
               const SizedBox(height: 10),
@@ -117,7 +120,7 @@ class SettingsSheet extends ConsumerWidget {
                       if (context.mounted) Navigator.pop(context);
                     },
                     icon: const Icon(Icons.stop_circle_outlined, size: 19),
-                    label: const Text('停止本机容器'),
+                    label: Text(context.tr('停止本机容器')),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -131,7 +134,7 @@ class SettingsSheet extends ConsumerWidget {
                     if (context.mounted) Navigator.pop(context);
                   },
                   icon: const Icon(Icons.logout_rounded, size: 19),
-                  label: const Text('断开并切换服务器'),
+                  label: Text(context.tr('断开并切换服务器')),
                 ),
               ),
               const SizedBox(height: 16),
@@ -159,6 +162,52 @@ class SettingsSheet extends ConsumerWidget {
       );
 }
 
+class _LanguageCard extends ConsumerWidget {
+  const _LanguageCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(appLanguageProvider);
+    String label(AppLanguage language) => switch (language) {
+          AppLanguage.system => context.tr('跟随系统'),
+          AppLanguage.zh => '中文',
+          AppLanguage.en => 'English',
+        };
+    return LiquidGlass(
+      borderRadius: 24,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.translate_rounded, size: 18, color: OcColors.accent),
+              const SizedBox(width: 8),
+              Text(context.tr('语言'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final language in AppLanguage.values)
+                ChoiceChip(
+                  label: Text(label(language)),
+                  selected: current == language,
+                  onSelected: (_) {
+                    Feel.tick();
+                    ref.read(appLanguageProvider.notifier).set(language);
+                  },
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _AppearanceCard extends ConsumerWidget {
   const _AppearanceCard({required this.appearance});
 
@@ -176,12 +225,12 @@ class _AppearanceCard extends ConsumerWidget {
           Row(
             children: [
               Icon(Icons.palette_outlined, size: 18, color: OcColors.accent),
-              SizedBox(width: 8),
-              Text('外观与触感', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+              const SizedBox(width: 8),
+              Text(context.tr('外观与触感'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
             ],
           ),
           const SizedBox(height: 12),
-          const Text('主题色', style: TextStyle(fontSize: 12, color: OcColors.muted)),
+          Text(context.tr('主题色'), style: const TextStyle(fontSize: 12, color: OcColors.muted)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 9,
@@ -217,7 +266,7 @@ class _AppearanceCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 14),
-          const Text('背景图', style: TextStyle(fontSize: 12, color: OcColors.muted)),
+          Text(context.tr('背景图'), style: const TextStyle(fontSize: 12, color: OcColors.muted)),
           const SizedBox(height: 8),
           if (appearance.backgroundBytes != null) ...[
             ClipRRect(
@@ -237,7 +286,7 @@ class _AppearanceCard extends ConsumerWidget {
                     if (ok) Feel.finished(once: 'background');
                   },
                   icon: const Icon(Icons.photo_library_outlined, size: 18),
-                  label: Text(appearance.backgroundBytes == null ? '上传背景图' : '更换背景图',
+                  label: Text(appearance.backgroundBytes == null ? context.tr('上传背景图') : context.tr('更换背景图'),
                       style: const TextStyle(fontSize: 12.5)),
                 ),
               ),
@@ -250,7 +299,7 @@ class _AppearanceCard extends ConsumerWidget {
                     controller.clearBackground();
                   },
                   icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  label: const Text('清除', style: TextStyle(fontSize: 12.5)),
+                  label: Text(context.tr('清除'), style: const TextStyle(fontSize: 12.5)),
                 ),
               ],
             ],
@@ -258,8 +307,8 @@ class _AppearanceCard extends ConsumerWidget {
           if (appearance.backgroundBytes != null) ...[
             const SizedBox(height: 10),
             _feelRow(
-              '模糊图片',
-              '虚化自定义背景图，保证文字清晰',
+              context.tr('模糊图片'),
+              context.tr('虚化自定义背景图，保证文字清晰'),
               appearance.backgroundBlur,
               (v) {
                 Feel.toggle(v);
@@ -269,9 +318,10 @@ class _AppearanceCard extends ConsumerWidget {
             if (appearance.backgroundBlur)
               Row(
                 children: [
-                  const SizedBox(
+                  SizedBox(
                     width: 64,
-                    child: Text('模糊程度', style: TextStyle(fontSize: 12, color: OcColors.muted)),
+                    child: Text(context.tr('模糊程度'),
+                        style: const TextStyle(fontSize: 12, color: OcColors.muted)),
                   ),
                   Expanded(
                     child: Slider(
@@ -298,10 +348,10 @@ class _AppearanceCard extends ConsumerWidget {
               ),
           ],
           const SizedBox(height: 14),
-          const Text('液态玻璃', style: TextStyle(fontSize: 12, color: OcColors.muted)),
+          Text(context.tr('液态玻璃'), style: const TextStyle(fontSize: 12, color: OcColors.muted)),
           const SizedBox(height: 4),
           _glassSlider(
-            '透明度',
+            context.tr('透明度'),
             appearance.glassTransparency,
             (v) {
               Feel.detent();
@@ -310,7 +360,7 @@ class _AppearanceCard extends ConsumerWidget {
             (v) => controller.setGlass(transparency: v, persist: true),
           ),
           _glassSlider(
-            '高光亮度',
+            context.tr('高光亮度'),
             appearance.glassHighlight,
             (v) {
               Feel.detent();
@@ -326,8 +376,8 @@ class _AppearanceCard extends ConsumerWidget {
             builder: (context, prefs, _) => Column(
               children: [
                 _feelRow(
-                  '触感反馈',
-                  '点击、长按、切换时的震动',
+                  context.tr('触感反馈'),
+                  context.tr('点击、长按、切换时的震动'),
                   prefs.haptics,
                   (v) {
                     Feel.set(prefs.copyWith(haptics: v));
@@ -335,8 +385,8 @@ class _AppearanceCard extends ConsumerWidget {
                   },
                 ),
                 _feelRow(
-                  '回复输出时轻震',
-                  '流式文字与工具调用的细腻节拍',
+                  context.tr('回复输出时轻震'),
+                  context.tr('流式文字与工具调用的细腻节拍'),
                   prefs.streamHaptics,
                   (v) {
                     Feel.set(prefs.copyWith(streamHaptics: v));
@@ -492,28 +542,29 @@ class _AccentPickerState extends State<_AccentPicker> {
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
-                  child: Text('自定义主题色', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                Expanded(
+                  child: Text(context.tr('自定义主题色'),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                 ),
                 TextButton(
                   onPressed: () {
                     Feel.tick();
                     Navigator.pop(context, color);
                   },
-                  child: const Text('完成', style: TextStyle(fontWeight: FontWeight.w700)),
+                  child: Text(context.tr('完成'), style: const TextStyle(fontWeight: FontWeight.w700)),
                 ),
               ],
             ),
             const SizedBox(height: 18),
-            _slider('色相', _hsv.hue, 0, 360, (v) {
+            _slider(context.tr('色相'), _hsv.hue, 0, 360, (v) {
               setState(() => _hsv = _hsv.withHue(v));
               Feel.detent();
             }),
-            _slider('饱和度', _hsv.saturation, 0, 1, (v) {
+            _slider(context.tr('饱和度'), _hsv.saturation, 0, 1, (v) {
               setState(() => _hsv = _hsv.withSaturation(v));
               Feel.detent();
             }),
-            _slider('亮度', _hsv.value, 0.25, 1, (v) {
+            _slider(context.tr('亮度'), _hsv.value, 0.25, 1, (v) {
               setState(() => _hsv = _hsv.withValue(v));
               Feel.detent();
             }),

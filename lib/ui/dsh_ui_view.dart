@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 
+import '../l10n/app_strings.dart';
 import '../runtime/access_bridge.dart';
 import '../theme/app_theme.dart';
 
@@ -48,8 +49,8 @@ class RichMarkdown extends StatelessWidget {
       languageStyle: TextStyle(color: OcColors.faint, fontSize: 11),
       showLanguageLabel: true,
       showCopyButton: true,
-      copyLabel: '复制',
-      copiedLabel: '已复制',
+      copyLabel: trg('复制', 'Copy'),
+      copiedLabel: trg('已复制', 'Copied'),
     ),
     link: LinkStyle(color: OcColors.accent),
     hr: const HrStyle(color: OcColors.rule),
@@ -129,9 +130,9 @@ class DshUiCard extends StatelessWidget {
     try {
       decoded = jsonDecode(source);
     } catch (_) {
-      return _fallback('视图数据无法解析', source);
+      return _fallback(trg('视图数据无法解析', 'Unable to parse view data'), source);
     }
-    if (decoded is! Map) return _fallback('视图格式有误', source);
+    if (decoded is! Map) return _fallback(trg('视图格式有误', 'Invalid view format'), source);
     final node = decoded.cast<String, dynamic>();
     final title = node['title']?.toString();
     final children = node['children'];
@@ -234,7 +235,8 @@ class DshUiCard extends StatelessWidget {
       default:
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Text('不支持的视图组件: $type', style: const TextStyle(color: OcColors.faint, fontSize: 12)),
+          child: Text(trg('不支持的视图组件: $type', 'Unsupported view component: $type'),
+              style: const TextStyle(color: OcColors.faint, fontSize: 12)),
         );
     }
   }
@@ -604,7 +606,9 @@ class DshUiCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 5),
-                      Text(series[i].name?.isNotEmpty == true ? series[i].name! : '系列 ${i + 1}',
+                      Text(series[i].name?.isNotEmpty == true
+                          ? series[i].name!
+                          : trg('系列 ${i + 1}', 'Series ${i + 1}'),
                           style: const TextStyle(fontSize: 11, color: OcColors.faint)),
                     ],
                   ),
@@ -793,16 +797,19 @@ class DshUiCard extends StatelessWidget {
         children: [
           FilledButton(
             onPressed: null,
-            child: Text(node['confirmLabel']?.toString() ?? '确认'),
+            child: Text(node['confirmLabel']?.toString() ?? trg('确认', 'Confirm')),
           ),
           const SizedBox(width: 8),
-          OutlinedButton(onPressed: null, child: Text(node['cancelLabel']?.toString() ?? '取消')),
+          OutlinedButton(
+              onPressed: null,
+              child: Text(node['cancelLabel']?.toString() ?? trg('取消', 'Cancel')),
+            ),
         ],
       );
 
-  Widget _empty() => const Padding(
-        padding: EdgeInsets.symmetric(vertical: 6),
-        child: Text('暂无数据', style: TextStyle(fontSize: 12, color: OcColors.faint)),
+  Widget _empty() => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Text(trg('暂无数据', 'No data'), style: const TextStyle(fontSize: 12, color: OcColors.faint)),
       );
 }
 
@@ -1063,9 +1070,9 @@ class _DonutChart extends StatelessWidget {
     }
     final total = clean.fold<double>(0, (a, b) => a + b.$2);
     if (total <= 0) {
-      return const Padding(
-        padding: EdgeInsets.all(8),
-        child: Text('暂无数据', style: TextStyle(fontSize: 12, color: OcColors.faint)),
+      return Padding(
+        padding: const EdgeInsets.all(8),
+        child: Text(trg('暂无数据', 'No data'), style: const TextStyle(fontSize: 12, color: OcColors.faint)),
       );
     }
     return Row(

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../debug/diag.dart';
+import '../l10n/app_strings.dart';
 import 'models.dart';
 
 class OcApiException implements Exception {
@@ -244,7 +245,11 @@ class OcApi {
         if (apiKey.trim().isNotEmpty) 'authorization': 'Bearer ${apiKey.trim()}',
       }).timeout(const Duration(seconds: 30));
       if (response.statusCode >= 400) {
-        throw OcApiException('获取模型失败 HTTP ${response.statusCode}: ${response.body}', status: response.statusCode);
+        throw OcApiException(
+          trg('获取模型失败 HTTP ${response.statusCode}: ${response.body}',
+              'Failed to fetch models: HTTP ${response.statusCode}: ${response.body}'),
+          status: response.statusCode,
+        );
       }
       final decoded = jsonDecode(response.body);
       final ids = <String>[];
@@ -280,7 +285,7 @@ class OcApi {
       rethrow;
     } catch (e) {
       ocLog('api', '✗ remote models: $e');
-      throw OcApiException('获取模型失败: $e');
+      throw OcApiException(trg('获取模型失败: $e', 'Failed to fetch models: $e'));
     }
   }
 

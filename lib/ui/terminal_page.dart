@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:xterm/xterm.dart';
 
 import '../feel/feel.dart';
+import '../l10n/app_strings.dart';
 import '../runtime/local_pty.dart';
 import '../runtime/local_runtime.dart';
 import '../state/appearance_state.dart';
@@ -88,9 +89,9 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     try {
       final status = await _runtime.status();
       ready = status['phase'] == 'ready';
-      if (!ready) error = '本机容器未启动：请先在首页启动本机容器';
+      if (!ready) error = trg('本机容器未启动：请先在首页启动本机容器', 'Local container is not running; start it on the home screen first');
     } catch (_) {
-      error = '无法读取本机容器状态';
+      error = trg('无法读取本机容器状态', 'Unable to read local container status');
     }
     if (!mounted) return;
     setState(() {
@@ -117,7 +118,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
       _starting = false;
       if (!ok) {
         _running = false;
-        _error = '终端启动失败，请确认本机容器正在运行';
+        _error = trg('终端启动失败，请确认本机容器正在运行', 'Terminal failed to start; confirm the local container is running');
       }
     });
   }
@@ -153,7 +154,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
           setState(() {
             _running = false;
             _starting = false;
-            _error = '${event['message'] ?? '终端发生错误'}';
+            _error = trg('${event['message'] ?? '终端发生错误'}', '${event['message'] ?? 'Terminal error'}');
           });
         }
       case 'exit':
@@ -184,13 +185,13 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
 
   Widget _terminalSurface() {
     if (!_local) {
-      return const Center(
+      return Center(
         child: Padding(
-          padding: EdgeInsets.all(24),
+          padding: const EdgeInsets.all(24),
           child: Text(
-            '终端仅支持本机 Ubuntu 容器。\n请连接本机容器后使用。',
+            context.tr('终端仅支持本机 Ubuntu 容器。\n请连接本机容器后使用。'),
             textAlign: TextAlign.center,
-            style: TextStyle(color: OcColors.muted, fontSize: 13, height: 1.6),
+            style: const TextStyle(color: OcColors.muted, fontSize: 13, height: 1.6),
           ),
         ),
       );
@@ -208,7 +209,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
               const Icon(Icons.terminal_rounded, size: 34, color: OcColors.faint),
               const SizedBox(height: 12),
               Text(
-                _error ?? '本机容器未就绪',
+                _error ?? context.tr('本机容器未就绪'),
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: OcColors.muted, fontSize: 13, height: 1.55),
               ),
@@ -216,7 +217,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
               OutlinedButton.icon(
                 onPressed: _ready ? _restart : _boot,
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: Text(_ready ? '重新启动终端' : '重新检查容器'),
+                label: Text(_ready ? context.tr('重新启动终端') : context.tr('重新检查容器')),
               ),
             ],
           ),
@@ -300,12 +301,15 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
         ? OcColors.green
         : (_starting || _loading ? OcColors.amber : (_ready ? OcColors.faint : OcColors.red));
     final subtitle = !_local
-        ? '仅支持本机容器'
+        ? context.tr('仅支持本机容器')
         : !_ready || _error != null
-            ? '本机 Ubuntu 容器 · 未连接'
+            ? context.tr('本机 Ubuntu 容器 · 未连接')
             : _running
-                ? '交互式 Shell · ${_terminal.viewWidth}×${_terminal.viewHeight} · /root'
-                : (_starting ? '正在启动 Shell…' : 'Shell 已结束');
+                ? context.tx(
+                    '交互式 Shell · ${_terminal.viewWidth}×${_terminal.viewHeight} · /root',
+                    'Interactive shell · ${_terminal.viewWidth}×${_terminal.viewHeight} · /root',
+                  )
+                : (_starting ? context.tr('正在启动 Shell…') : context.tr('Shell 已结束'));
     return Scaffold(
       resizeToAvoidBottomInset: true,
       body: OcBackdrop(
@@ -339,8 +343,8 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('终端',
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, height: 1.25, color: OcColors.text)),
+                            Text(context.tr('终端'),
+                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, height: 1.25, color: OcColors.text)),
                             const SizedBox(height: 3),
                             Row(
                               children: [
@@ -402,14 +406,14 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Shell 已退出（退出码 $_exitCode）',
+                            context.tx('Shell 已退出（退出码 $_exitCode）', 'Shell exited (code $_exitCode)'),
                             style: const TextStyle(fontSize: 12, color: OcColors.muted),
                           ),
                         ),
                         TextButton.icon(
                           onPressed: _ready ? _restart : null,
                           icon: const Icon(Icons.add_rounded, size: 17),
-                          label: const Text('新建终端'),
+                          label: Text(context.tr('新建终端')),
                         ),
                       ],
                     ),

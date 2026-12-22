@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../debug/diag.dart';
+import '../l10n/app_strings.dart';
 import '../state/appearance_state.dart';
 import '../state/server_state.dart';
 import '../theme/app_theme.dart';
@@ -45,10 +46,10 @@ class _DebugPageState extends ConsumerState<DebugPage> {
     final runtimeLogs = _diag['logs'] is List ? (_diag['logs'] as List).map((e) => '$e').toList() : <String>[];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('调试'),
+        title: Text(context.tr('调试')),
         actions: [
           IconButton(
-            tooltip: '刷新',
+            tooltip: context.tr('刷新'),
             onPressed: _refresh,
             icon: const Icon(Icons.refresh_rounded),
           ),
@@ -67,16 +68,16 @@ class _DebugPageState extends ConsumerState<DebugPage> {
                 ].join('\n');
                 await Clipboard.setData(ClipboardData(text: text));
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已复制全部调试信息')));
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('已复制全部调试信息'))));
                 }
               } else if (value == 'clear') {
                 clearAppLogs();
                 setState(() {});
               }
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'copy', child: Text('复制全部')),
-              PopupMenuItem(value: 'clear', child: Text('清空应用日志')),
+            itemBuilder: (menuContext) => [
+              PopupMenuItem(value: 'copy', child: Text(menuContext.tr('复制全部'))),
+              PopupMenuItem(value: 'clear', child: Text(menuContext.tr('清空应用日志'))),
             ],
           ),
         ],
@@ -86,7 +87,7 @@ class _DebugPageState extends ConsumerState<DebugPage> {
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 24),
           children: [
             _section(
-              '运行状态',
+              context.tr('运行状态'),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(12),
@@ -102,14 +103,14 @@ class _DebugPageState extends ConsumerState<DebugPage> {
               ),
             ),
             _section(
-              '容器日志（${runtimeLogs.length}）',
-              _logBox(runtimeLogs.isEmpty ? '（暂无）' : runtimeLogs.join('\n'), OcColors.amber),
+              context.tx('容器日志（${runtimeLogs.length}）', 'Container logs (${runtimeLogs.length})'),
+              _logBox(runtimeLogs.isEmpty ? context.tr('（暂无）') : runtimeLogs.join('\n'), OcColors.amber),
             ),
             ValueListenableBuilder<List<String>>(
               valueListenable: appLogs,
               builder: (context, logs, _) => _section(
-                '应用日志（${logs.length}）',
-                _logBox(logs.isEmpty ? '（暂无）' : logs.join('\n'), OcColors.accent),
+                context.tx('应用日志（${logs.length}）', 'App logs (${logs.length})'),
+                _logBox(logs.isEmpty ? context.tr('（暂无）') : logs.join('\n'), OcColors.accent),
               ),
             ),
           ],

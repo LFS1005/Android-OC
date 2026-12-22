@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'feel/feel.dart';
+import 'l10n/app_strings.dart';
 
 const _edgeToEdgeStyle = SystemUiOverlayStyle(
   statusBarColor: Colors.transparent,
@@ -18,10 +19,11 @@ const _edgeToEdgeStyle = SystemUiOverlayStyle(
   systemNavigationBarContrastEnforced: false,
 );
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   SystemChrome.setSystemUIOverlayStyle(_edgeToEdgeStyle);
+  await AppLanguageController.load();
   unawaited(Feel.load());
   runApp(const ProviderScope(child: OcPocketApp()));
 }

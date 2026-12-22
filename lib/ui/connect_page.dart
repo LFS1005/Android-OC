@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../l10n/app_strings.dart';
 import '../state/appearance_state.dart';
 import '../state/server_state.dart';
 import '../theme/app_theme.dart';
@@ -84,7 +85,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                   ),
                   const Spacer(),
                   IconButton(
-                    tooltip: '调试',
+                    tooltip: context.tr('调试'),
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(builder: (_) => const DebugPage()),
                     ),
@@ -109,13 +110,13 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                     ),
                   ),
                   icon: const Icon(Icons.shield_moon_rounded, size: 18),
-                  label: const Text('后台运行权限（通知 / 电池 / 自启动）'),
+                  label: Text(context.tr('后台运行权限（通知 / 电池 / 自启动）')),
                 ),
               ),
               const SizedBox(height: 14),
               _Panel(
-                title: '本机 Ubuntu 容器',
-                subtitle: 'Ubuntu 24.04 · OpenCode · proot · 仅 arm64',
+                title: context.tr('本机 Ubuntu 容器'),
+                subtitle: context.tx('Ubuntu 24.04 · OpenCode · proot · 仅 arm64', 'Ubuntu 24.04 · OpenCode · proot · arm64 only'),
                 icon: Icons.phone_android_rounded,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -145,21 +146,25 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                               )
                             : const Icon(Icons.play_arrow_rounded),
                         label: Text(localActive
-                            ? (server.message.isEmpty ? '正在准备容器…' : server.message)
-                            : (server.phase == 'failed' ? '重新启动本机容器' : '启动本机容器')),
+                            ? (server.message.isEmpty ? context.tr('正在准备容器…') : server.message)
+                            : (server.phase == 'failed'
+                                ? context.tr('重新启动本机容器')
+                                : context.tr('启动本机容器'))),
                       ),
                     ),
                     const SizedBox(height: 10),
-                    const Text(
-                      '首次启动会解压内置 Ubuntu rootfs，约需 1–3 分钟；之后直接启动 OpenCode 服务（127.0.0.1:4097）。',
-                      style: TextStyle(color: OcColors.muted, fontSize: 12, height: 1.5),
+                    Text(
+                      context.tr('首次启动会解压内置 Ubuntu rootfs，约需 1–3 分钟；之后直接启动 OpenCode 服务（127.0.0.1:4097）。'),
+                      style: const TextStyle(color: OcColors.muted, fontSize: 12, height: 1.5),
                     ),
                     if (server.logs.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       TextButton.icon(
                         onPressed: () => setState(() => _logsOpen = !_logsOpen),
                         icon: Icon(_logsOpen ? Icons.expand_less : Icons.expand_more, size: 18),
-                        label: Text(_logsOpen ? '收起日志' : '查看容器日志 (${server.logs.length})'),
+                        label: Text(_logsOpen
+                            ? context.tx('收起日志', 'Hide logs')
+                            : context.tx('查看容器日志 (${server.logs.length})', 'View container logs (${server.logs.length})')),
                       ),
                       if (_logsOpen)
                         Container(
@@ -194,7 +199,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                   const Expanded(child: Divider()),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Text('或连接远程 OpenCode 服务',
+                    child: Text(context.tr('或连接远程 OpenCode 服务'),
                         style: TextStyle(color: OcColors.muted.withValues(alpha: 0.9), fontSize: 12)),
                   ),
                   const Expanded(child: Divider()),
@@ -202,8 +207,8 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
               ),
               const SizedBox(height: 18),
               _Panel(
-                title: '远程服务',
-                subtitle: '在电脑上运行 opencode serve，手机通过局域网访问',
+                title: context.tr('远程服务'),
+                subtitle: context.tr('在电脑上运行 opencode serve，手机通过局域网访问'),
                 icon: Icons.lan_rounded,
                 child: Column(
                   children: [
@@ -211,10 +216,10 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                       controller: _url,
                       keyboardType: TextInputType.url,
                       autocorrect: false,
-                      decoration: const InputDecoration(
-                        labelText: '服务器地址',
+                      decoration: InputDecoration(
+                        labelText: context.tr('服务器地址'),
                         hintText: 'http://192.168.1.10:4096',
-                        prefixIcon: Icon(Icons.link_rounded, size: 20),
+                        prefixIcon: const Icon(Icons.link_rounded, size: 20),
                       ),
                       onSubmitted: (_) => _connectRemote(),
                     ),
@@ -222,10 +227,10 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                     TextField(
                       controller: _password,
                       obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: '服务器密码（可选）',
+                      decoration: InputDecoration(
+                        labelText: context.tr('服务器密码（可选）'),
                         hintText: 'OPENCODE_SERVER_PASSWORD',
-                        prefixIcon: Icon(Icons.key_rounded, size: 20),
+                        prefixIcon: const Icon(Icons.key_rounded, size: 20),
                       ),
                       onSubmitted: (_) => _connectRemote(),
                     ),
@@ -241,13 +246,13 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
                             : const Icon(Icons.login_rounded),
-                        label: const Text('连接远程服务'),
+                        label: Text(context.tr('连接远程服务')),
                       ),
                     ),
                     const SizedBox(height: 10),
-                    const Text(
-                      '电脑端示例：opencode serve --hostname 0.0.0.0 --port 4096',
-                      style: TextStyle(color: OcColors.muted, fontSize: 12),
+                    Text(
+                      context.tr('电脑端示例：opencode serve --hostname 0.0.0.0 --port 4096'),
+                      style: const TextStyle(color: OcColors.muted, fontSize: 12),
                     ),
                   ],
                 ),
@@ -336,12 +341,12 @@ class _PhaseChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, color) = switch (phase) {
-      'ready' => ('运行中', OcColors.green),
-      'extracting' => ('解压 rootfs', OcColors.amber),
-      'starting' => ('启动服务', OcColors.amber),
-      'failed' => ('启动失败', OcColors.red),
-      'stopped' => ('已停止', OcColors.muted),
-      _ => ('未启动', OcColors.muted),
+      'ready' => (context.tr('运行中'), OcColors.green),
+      'extracting' => (context.tr('解压 rootfs'), OcColors.amber),
+      'starting' => (context.tr('启动服务'), OcColors.amber),
+      'failed' => (context.tr('启动失败'), OcColors.red),
+      'stopped' => (context.tr('已停止'), OcColors.muted),
+      _ => (context.tr('未启动'), OcColors.muted),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

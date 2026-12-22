@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../l10n/app_strings.dart';
 import '../state/appearance_state.dart';
 
 /// Liquid Glass palette (iOS 26/27 inspired, dark).
@@ -377,9 +378,9 @@ String formatRelative(int millis) {
   final time = DateTime.fromMillisecondsSinceEpoch(millis);
   final now = DateTime.now();
   final diff = now.difference(time);
-  if (diff.inSeconds < 60) return '刚刚';
-  if (diff.inMinutes < 60) return '${diff.inMinutes} 分钟前';
-  if (diff.inHours < 24) return '${diff.inHours} 小时前';
-  if (diff.inDays < 30) return '${diff.inDays} 天前';
+  if (diff.inSeconds < 60) return trg('刚刚', 'Just now');
+  if (diff.inMinutes < 60) return trg('${diff.inMinutes} 分钟前', '${diff.inMinutes} min ago');
+  if (diff.inHours < 24) return trg('${diff.inHours} 小时前', '${diff.inHours} h ago');
+  if (diff.inDays < 30) return trg('${diff.inDays} 天前', '${diff.inDays} d ago');
   return '${time.year}-${time.month.toString().padLeft(2, '0')}-${time.day.toString().padLeft(2, '0')}';
 }

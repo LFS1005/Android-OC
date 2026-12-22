@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/models.dart';
 import '../feel/feel.dart';
+import '../l10n/app_strings.dart';
 import '../state/appearance_state.dart';
 import '../state/event_hub.dart';
 import '../state/model_admin_state.dart';
@@ -47,17 +48,18 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
                         onPressed: () => Navigator.of(context).maybePop(),
                         icon: const Icon(Icons.arrow_back_rounded),
                       ),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('模型管理', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                            Text('自定义供应商与模型配置', style: TextStyle(color: OcColors.muted, fontSize: 11)),
+                            Text(context.tr('模型管理'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                            Text(context.tr('自定义供应商与模型配置'),
+                                style: const TextStyle(color: OcColors.muted, fontSize: 11)),
                           ],
                         ),
                       ),
                       IconButton(
-                        tooltip: '刷新',
+                        tooltip: context.tr('刷新'),
                         visualDensity: VisualDensity.compact,
                         onPressed: admin.loading ? null : () => ref.read(modelAdminProvider.notifier).refresh(),
                         icon: admin.loading
@@ -68,7 +70,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
                         style: FilledButton.styleFrom(minimumSize: const Size(0, 38), padding: const EdgeInsets.symmetric(horizontal: 12)),
                         onPressed: () => _openForm(context, null),
                         icon: const Icon(Icons.add_rounded, size: 18),
-                        label: const Text('添加', style: TextStyle(fontSize: 13)),
+                        label: Text(context.tr('添加'), style: const TextStyle(fontSize: 13)),
                       ),
                     ],
                   ),
@@ -92,9 +94,9 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
                     padding: const EdgeInsets.fromLTRB(14, 4, 14, 28),
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: [
-                      _section('自定义供应商', '${custom.length}'),
+                      _section(context.tr('自定义供应商'), '${custom.length}'),
                       if (custom.isEmpty)
-                        _emptyCard('还没有自定义供应商', '添加 Base URL 和 API Key，自动拉取并选择模型')
+                        _emptyCard(context.tr('还没有自定义供应商'), context.tr('添加 Base URL 和 API Key，自动拉取并选择模型'))
                       else
                         for (final p in custom)
                           _ProviderTile(
@@ -104,7 +106,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
                             onDelete: () => _confirmDelete(context, p),
                           ),
                       const SizedBox(height: 18),
-                      _section('内置供应商', '${builtin.length}'),
+                      _section(context.tr('内置供应商'), '${builtin.length}'),
                       for (final p in builtin) _BuiltinProviderTile(provider: p),
                     ],
                   ),
@@ -168,15 +170,17 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: OcColors.surface,
-        title: const Text('删除供应商？'),
-        content: Text('将移除「${provider.name}」及其 ${provider.models.length} 个模型配置。',
+        title: Text(context.tr('删除供应商？')),
+        content: Text(
+            context.tx('将移除「${provider.name}」及其 ${provider.models.length} 个模型配置。',
+                'This removes “${provider.name}” and its ${provider.models.length} model configs.'),
             style: const TextStyle(color: OcColors.muted)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.tr('取消'))),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: OcColors.red, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: Text(context.tr('删除')),
           ),
         ],
       ),
@@ -186,7 +190,8 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
       await ref.read(modelAdminProvider.notifier).deleteProvider(provider.id);
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('删除失败: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.tx('删除失败: $e', 'Delete failed: $e'))));
       }
     }
   }
@@ -264,13 +269,14 @@ class _ProviderTile extends StatelessWidget {
                               color: OcColors.green.withValues(alpha: 0.14),
                               borderRadius: BorderRadius.circular(999),
                             ),
-                            child: const Text('自定义', style: TextStyle(fontSize: 10, color: OcColors.green)),
+                            child: Text(context.tr('自定义'), style: const TextStyle(fontSize: 10, color: OcColors.green)),
                           ),
                         ],
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${provider.models.length} 个模型${baseUrl.isEmpty ? '' : ' · $baseUrl'}',
+                        context.tx('${provider.models.length} 个模型${baseUrl.isEmpty ? '' : ' · $baseUrl'}',
+                            '${provider.models.length} models${baseUrl.isEmpty ? '' : ' · $baseUrl'}'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: OcColors.muted, fontSize: 11.5),
@@ -279,7 +285,7 @@ class _ProviderTile extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: '删除',
+                  tooltip: context.tr('删除'),
                   onPressed: onDelete,
                   icon: const Icon(Icons.delete_outline_rounded, size: 19, color: OcColors.muted),
                 ),
@@ -326,7 +332,7 @@ class _BuiltinProviderTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                   ),
-                  Text('${provider.models.length} 个模型',
+                  Text(context.tx('${provider.models.length} 个模型', '${provider.models.length} models'),
                       style: const TextStyle(color: OcColors.muted, fontSize: 11.5)),
                   const SizedBox(width: 4),
                   const Icon(Icons.chevron_right_rounded, size: 18, color: OcColors.muted),
@@ -352,7 +358,7 @@ class _BuiltinProviderTile extends StatelessWidget {
                   Icon(Icons.cloud_outlined, size: 18, color: OcColors.accent),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text('${provider.name} · ${provider.models.length} 个模型',
+                    child: Text(context.tx('${provider.name} · ${provider.models.length} 个模型', '${provider.name} · ${provider.models.length} models'),
                         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                   ),
                 ],
@@ -369,8 +375,8 @@ class _BuiltinProviderTile extends StatelessWidget {
                     subtitle: Text(
                       [
                         m.id,
-                        if (m.attachment) '识图',
-                        if (m.reasoning) '思考',
+                        if (m.attachment) context.tr('识图'),
+                        if (m.reasoning) context.tr('思考'),
                         if (m.contextLimit > 0) formatTokens(m.contextLimit),
                       ].join(' · '),
                       style: const TextStyle(fontSize: 11.5, color: OcColors.muted),
@@ -473,14 +479,14 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> {
                       icon: const Icon(Icons.arrow_back_rounded),
                     ),
                     Expanded(
-                      child: Text(_isEdit ? '编辑供应商' : '添加供应商',
+                      child: Text(_isEdit ? context.tr('编辑供应商') : context.tr('添加供应商'),
                           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                     ),
                     TextButton(
                       onPressed: _saving ? null : _save,
                       child: _saving
                           ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Text('保存', style: TextStyle(fontWeight: FontWeight.w700)),
+                          : Text(context.tr('保存'), style: const TextStyle(fontWeight: FontWeight.w700)),
                     ),
                   ],
                 ),
@@ -500,26 +506,35 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> {
                         ),
                         child: SelectableText(_error!, style: const TextStyle(color: OcColors.red, fontSize: 12)),
                       ),
-                    _card('基本信息', [
-                      _field(_name, '显示名称', hint: '例如：我的中转站'),
+                    _card(context.tr('基本信息'), [
+                      _field(_name, context.tr('显示名称'), hint: context.tr('例如：我的中转站')),
                       const SizedBox(height: 10),
                       _field(
                         _id,
-                        '供应商 ID',
+                        context.tr('供应商 ID'),
                         hint: 'custom-xxx',
                         enabled: !_isEdit,
                         onChanged: (_) => _idTouched = true,
-                        helper: '保存后用作 providerID，仅支持小写字母、数字和 -',
+                        helper: context.tr('保存后用作 providerID，仅支持小写字母、数字和 -'),
                       ),
                       const SizedBox(height: 10),
                       DropdownButtonFormField<String>(
                         initialValue: _npm,
-                        decoration: const InputDecoration(labelText: '接口协议'),
-                        items: const [
-                          DropdownMenuItem(value: '@ai-sdk/openai-compatible', child: Text('OpenAI 兼容 (/chat/completions)', style: TextStyle(fontSize: 13))),
-                          DropdownMenuItem(value: '@ai-sdk/openai', child: Text('OpenAI Responses', style: TextStyle(fontSize: 13))),
-                          DropdownMenuItem(value: '@ai-sdk/anthropic', child: Text('Anthropic Messages', style: TextStyle(fontSize: 13))),
-                          DropdownMenuItem(value: '@ai-sdk/google', child: Text('Google Gemini', style: TextStyle(fontSize: 13))),
+                        decoration: InputDecoration(labelText: context.tr('接口协议')),
+                        items: [
+                          DropdownMenuItem(
+                              value: '@ai-sdk/openai-compatible',
+                              child: Text(context.tr('OpenAI 兼容 (/chat/completions)'),
+                                  style: const TextStyle(fontSize: 13))),
+                          const DropdownMenuItem(
+                              value: '@ai-sdk/openai',
+                              child: Text('OpenAI Responses', style: TextStyle(fontSize: 13))),
+                          const DropdownMenuItem(
+                              value: '@ai-sdk/anthropic',
+                              child: Text('Anthropic Messages', style: TextStyle(fontSize: 13))),
+                          const DropdownMenuItem(
+                              value: '@ai-sdk/google',
+                              child: Text('Google Gemini', style: TextStyle(fontSize: 13))),
                         ],
                         onChanged: (v) {
                           if (v != null) setState(() => _npm = v);
@@ -527,23 +542,23 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> {
                       ),
                     ]),
                     const SizedBox(height: 12),
-                    _card('连接配置', [
+                    _card(context.tr('连接配置'), [
                       _field(_baseUrl, 'Base URL', hint: 'https://api.example.com/v1'),
                       const SizedBox(height: 10),
                       _field(
                         _apiKey,
                         'API Key',
-                        hint: _isEdit ? '留空则保持原有 Key' : 'sk-…',
+                        hint: _isEdit ? context.tr('留空则保持原有 Key') : 'sk-…',
                         obscure: true,
-                        helper: '仅保存在本机 OpenCode 配置中',
+                        helper: context.tr('仅保存在本机 OpenCode 配置中'),
                       ),
                     ]),
                     const SizedBox(height: 12),
-                    _card('模型', [
+                    _card(context.tr('模型'), [
                       Row(
                         children: [
                           Expanded(
-                            child: Text('已加入 ${_models.length} 个模型',
+                            child: Text(context.tx('已加入 ${_models.length} 个模型', '${_models.length} models added'),
                                 style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
                           ),
                           OutlinedButton.icon(
@@ -552,16 +567,17 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> {
                             icon: _fetching
                                 ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
                                 : const Icon(Icons.cloud_download_outlined, size: 17),
-                            label: Text(_fetching ? '获取中…' : '获取模型', style: const TextStyle(fontSize: 12.5)),
+                            label: Text(_fetching ? context.tr('获取中…') : context.tr('获取模型'),
+                                style: const TextStyle(fontSize: 12.5)),
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
                       if (_models.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 10),
-                          child: Text('填写 Base URL 和 API Key 后点击「获取模型」，或手动添加。',
-                              style: TextStyle(color: OcColors.muted, fontSize: 12)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Text(context.tr('填写 Base URL 和 API Key 后点击「获取模型」，或手动添加。'),
+                              style: const TextStyle(color: OcColors.muted, fontSize: 12)),
                         )
                       else
                         for (final entry in _models.entries)
@@ -572,7 +588,7 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> {
                         child: TextButton.icon(
                           onPressed: _addManualModel,
                           icon: const Icon(Icons.add_rounded, size: 17),
-                          label: const Text('手动添加模型', style: TextStyle(fontSize: 12.5)),
+                          label: Text(context.tr('手动添加模型'), style: const TextStyle(fontSize: 12.5)),
                         ),
                       ),
                     ]),
@@ -624,8 +640,8 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> {
 
   Widget _modelRow(String id, Map<String, dynamic> cfg) {
     final caps = <String>[];
-    if (cfg['attachment'] == true) caps.add('识图');
-    if (cfg['reasoning'] == true) caps.add('思考');
+    if (cfg['attachment'] == true) caps.add(context.tr('识图'));
+    if (cfg['reasoning'] == true) caps.add(context.tr('思考'));
     final limit = (cfg['limit'] as Map?)?.cast<String, dynamic>();
     final ctx = (limit?['context'] as num?)?.toInt() ?? 0;
     if (ctx > 0) caps.add(formatTokens(ctx));
@@ -654,7 +670,7 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> {
               IconButton(
                 visualDensity: VisualDensity.compact,
                 iconSize: 17,
-                tooltip: '移除',
+                tooltip: context.tr('移除'),
                 onPressed: () => setState(() => _models.remove(id)),
                 icon: const Icon(Icons.close_rounded, color: OcColors.muted),
               ),
@@ -669,7 +685,7 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> {
   Future<void> _fetchModels() async {
     final base = _baseUrl.text.trim();
     if (base.isEmpty) {
-      setState(() => _error = '请先填写 Base URL');
+      setState(() => _error = context.tr('请先填写 Base URL'));
       return;
     }
     final api = ref.read(apiProvider);
@@ -707,11 +723,14 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: OcColors.surface,
-        title: const Text('手动添加模型'),
-        content: TextField(controller: controller, autofocus: true, decoration: const InputDecoration(hintText: '模型 ID，例如 gpt-4o')),
+        title: Text(context.tr('手动添加模型')),
+        content: TextField(controller: controller, autofocus: true, decoration: InputDecoration(hintText: context.tr('模型 ID，例如 gpt-4o'))),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-          FilledButton(onPressed: () => Navigator.pop(context, controller.text.trim()), child: const Text('添加')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('取消'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text.trim()),
+              child: Text(context.tr('添加')),
+            ),
         ],
       ),
     );
@@ -733,15 +752,15 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> {
     final id = _id.text.trim();
     final baseUrl = _baseUrl.text.trim();
     if (name.isEmpty || id.isEmpty || baseUrl.isEmpty) {
-      setState(() => _error = '请填写显示名称、供应商 ID 和 Base URL');
+      setState(() => _error = context.tr('请填写显示名称、供应商 ID 和 Base URL'));
       return;
     }
     if (!RegExp(r'^[a-z0-9][a-z0-9-_]*$').hasMatch(id)) {
-      setState(() => _error = '供应商 ID 只能包含小写字母、数字、- 和 _');
+      setState(() => _error = context.tr('供应商 ID 只能包含小写字母、数字、- 和 _'));
       return;
     }
     if (_models.isEmpty) {
-      setState(() => _error = '请至少添加一个模型');
+      setState(() => _error = context.tr('请至少添加一个模型'));
       return;
     }
     setState(() {
@@ -793,7 +812,7 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('选择要加入的模型（${widget.ids.length}）',
+                    child: Text(context.tx('选择要加入的模型（${widget.ids.length}）', 'Select models to add (${widget.ids.length})'),
                         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                   ),
                   TextButton(
@@ -806,7 +825,8 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
                         }
                       });
                     },
-                    child: Text(_picked.length == widget.ids.length ? '全不选' : '全选', style: const TextStyle(fontSize: 12.5)),
+                    child: Text(_picked.length == widget.ids.length ? context.tr('全不选') : context.tr('全选'),
+                        style: const TextStyle(fontSize: 12.5)),
                   ),
                 ],
               ),
@@ -815,7 +835,7 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: TextField(
                 onChanged: (v) => setState(() => _query = v.trim()),
-                decoration: const InputDecoration(hintText: '搜索模型', prefixIcon: Icon(Icons.search_rounded, size: 19)),
+                decoration: InputDecoration(hintText: context.tr('搜索模型'), prefixIcon: const Icon(Icons.search_rounded, size: 19)),
               ),
             ),
             Expanded(
@@ -840,7 +860,7 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: _picked.isEmpty ? null : () => Navigator.pop(context, _picked.toList()),
-                  child: Text('加入所选（${_picked.length}）'),
+                  child: Text(context.tx('加入所选（${_picked.length}）', 'Add selected (${_picked.length})')),
                 ),
               ),
             ),
@@ -930,12 +950,13 @@ class _ModelEditPageState extends State<ModelEditPage> {
                       onPressed: () => Navigator.of(context).maybePop(),
                       icon: const Icon(Icons.arrow_back_rounded),
                     ),
-                    const Expanded(
-                      child: Text('模型配置', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                    Expanded(
+                      child: Text(context.tr('模型配置'),
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                     ),
                     TextButton(
                       onPressed: _save,
-                      child: const Text('保存', style: TextStyle(fontWeight: FontWeight.w700)),
+                      child: Text(context.tr('保存'), style: const TextStyle(fontWeight: FontWeight.w700)),
                     ),
                   ],
                 ),
@@ -967,14 +988,14 @@ class _ModelEditPageState extends State<ModelEditPage> {
                           const SizedBox(height: 14),
                           TextField(
                             controller: _name,
-                            decoration: const InputDecoration(labelText: '显示名称'),
+                            decoration: InputDecoration(labelText: context.tr('显示名称')),
                             style: const TextStyle(fontSize: 13.5),
                           ),
                           const SizedBox(height: 12),
                           TextField(
                             controller: _context,
                             keyboardType: TextInputType.text,
-                            decoration: const InputDecoration(labelText: '上下文长度', hintText: '例如 128k / 200000'),
+                            decoration: InputDecoration(labelText: context.tr('上下文长度'), hintText: context.tr('例如 128k / 200000')),
                             style: const TextStyle(fontSize: 13.5),
                           ),
                           const SizedBox(height: 8),
@@ -995,41 +1016,44 @@ class _ModelEditPageState extends State<ModelEditPage> {
                           TextField(
                             controller: _output,
                             keyboardType: TextInputType.text,
-                            decoration: const InputDecoration(labelText: '最大输出长度', hintText: '例如 32k / 8192'),
+                            decoration: InputDecoration(labelText: context.tr('最大输出长度'), hintText: context.tr('例如 32k / 8192')),
                             style: const TextStyle(fontSize: 13.5),
                           ),
                           const SizedBox(height: 6),
-                          const Text('能力', style: TextStyle(fontSize: 12, color: OcColors.muted)),
+                          Text(context.tr('能力'), style: const TextStyle(fontSize: 12, color: OcColors.muted)),
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
                             dense: true,
-                            title: const Text('识图（图片输入）', style: TextStyle(fontSize: 13.5)),
-                            subtitle: const Text('支持发送图片给该模型', style: TextStyle(fontSize: 11.5, color: OcColors.muted)),
+                            title: Text(context.tr('识图（图片输入）'), style: const TextStyle(fontSize: 13.5)),
+                            subtitle: Text(context.tr('支持发送图片给该模型'),
+                                style: const TextStyle(fontSize: 11.5, color: OcColors.muted)),
                             value: _attachment,
                             onChanged: (v) => setState(() => _attachment = v),
                           ),
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
                             dense: true,
-                            title: const Text('思考（推理）', style: TextStyle(fontSize: 13.5)),
-                            subtitle: const Text('显示并保留思考过程', style: TextStyle(fontSize: 11.5, color: OcColors.muted)),
+                            title: Text(context.tr('思考（推理）'), style: const TextStyle(fontSize: 13.5)),
+                            subtitle: Text(context.tr('显示并保留思考过程'),
+                                style: const TextStyle(fontSize: 11.5, color: OcColors.muted)),
                             value: _reasoning,
                             onChanged: (v) => setState(() => _reasoning = v),
                           ),
                           if (_reasoning)
                             TextField(
                               controller: _efforts,
-                              decoration: const InputDecoration(
-                                labelText: '思考强度档位',
-                                hintText: 'low,medium,high（留空使用默认）',
+                              decoration: InputDecoration(
+                                labelText: context.tr('思考强度档位'),
+                                hintText: context.tr('low,medium,high（留空使用默认）'),
                               ),
                               style: const TextStyle(fontSize: 13.5),
                             ),
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
                             dense: true,
-                            title: const Text('工具调用', style: TextStyle(fontSize: 13.5)),
-                            subtitle: const Text('允许模型调用 bash/读写文件等工具', style: TextStyle(fontSize: 11.5, color: OcColors.muted)),
+                            title: Text(context.tr('工具调用'), style: const TextStyle(fontSize: 13.5)),
+                            subtitle: Text(context.tr('允许模型调用 bash/读写文件等工具'),
+                                style: const TextStyle(fontSize: 11.5, color: OcColors.muted)),
                             value: _toolcall,
                             onChanged: (v) => setState(() => _toolcall = v),
                           ),
@@ -1040,7 +1064,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
                                 child: TextField(
                                   controller: _costIn,
                                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                  decoration: const InputDecoration(labelText: '输入价格 / 1M', hintText: '0'),
+                                  decoration: InputDecoration(labelText: context.tr('输入价格 / 1M'), hintText: '0'),
                                   style: const TextStyle(fontSize: 13.5),
                                 ),
                               ),
@@ -1049,7 +1073,7 @@ class _ModelEditPageState extends State<ModelEditPage> {
                                 child: TextField(
                                   controller: _costOut,
                                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                                  decoration: const InputDecoration(labelText: '输出价格 / 1M', hintText: '0'),
+                                  decoration: InputDecoration(labelText: context.tr('输出价格 / 1M'), hintText: '0'),
                                   style: const TextStyle(fontSize: 13.5),
                                 ),
                               ),
@@ -1059,10 +1083,11 @@ class _ModelEditPageState extends State<ModelEditPage> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 4),
-                      child: Text('上下文长度影响 OpenCode 的压缩与用量显示；识图和思考能力会影响模型选择器标签。',
-                          style: TextStyle(color: OcColors.muted, fontSize: 11.5, height: 1.4)),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                          context.tr('上下文长度影响 OpenCode 的压缩与用量显示；识图和思考能力会影响模型选择器标签。'),
+                          style: const TextStyle(color: OcColors.muted, fontSize: 11.5, height: 1.4)),
                     ),
                   ],
                 ),

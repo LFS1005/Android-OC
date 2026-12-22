@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'l10n/app_strings.dart';
 import 'runtime/local_runtime.dart';
 import 'state/appearance_state.dart';
 import 'state/server_state.dart';
@@ -12,32 +13,62 @@ import 'ui/launch_splash.dart';
 import 'ui/permission_guide_page.dart';
 import 'ui/sessions_page.dart';
 
-class OcPocketApp extends ConsumerWidget {
+class OcPocketApp extends ConsumerStatefulWidget {
   const OcPocketApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OcPocketApp> createState() => _OcPocketAppState();
+}
+
+class _OcPocketAppState extends ConsumerState<OcPocketApp> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final appearance = ref.watch(appearanceProvider);
+    final language = resolveLanguageCode(
+      ref.watch(appLanguageProvider),
+      WidgetsBinding.instance.platformDispatcher.locale,
+    );
+    currentLanguageCode = language;
     OcColors.applyAccent(appearance.accent);
     OcGlass.apply(transparency: appearance.glassTransparency, highlight: appearance.glassHighlight);
-    return MaterialApp(
-      title: 'And OC',
-      debugShowCheckedModeBanner: false,
-      theme: buildOcTheme(),
-      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.light,
-          statusBarBrightness: Brightness.dark,
-          systemNavigationBarColor: Colors.transparent,
-          systemNavigationBarIconBrightness: Brightness.light,
-          systemNavigationBarDividerColor: Colors.transparent,
-          systemStatusBarContrastEnforced: false,
-          systemNavigationBarContrastEnforced: false,
+    return AppLocaleScope(
+      language: language,
+      child: MaterialApp(
+        title: 'And OC',
+        debugShowCheckedModeBanner: false,
+        theme: buildOcTheme(),
+        builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+          value: const SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.light,
+            statusBarBrightness: Brightness.dark,
+            systemNavigationBarColor: Colors.transparent,
+            systemNavigationBarIconBrightness: Brightness.light,
+            systemNavigationBarDividerColor: Colors.transparent,
+            systemStatusBarContrastEnforced: false,
+            systemNavigationBarContrastEnforced: false,
+          ),
+          child: child ?? const SizedBox.shrink(),
         ),
-        child: child ?? const SizedBox.shrink(),
+        home: const RootGate(),
       ),
-      home: const RootGate(),
     );
   }
 }

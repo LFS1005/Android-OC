@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import '../theme/app_theme.dart';
 
 Future<void> showOcImageViewer(
@@ -14,7 +15,7 @@ Future<void> showOcImageViewer(
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: true,
-    barrierLabel: '查看图片',
+    barrierLabel: context.tr('查看图片'),
     barrierColor: Colors.black.withValues(alpha: 0.92),
     transitionDuration: const Duration(milliseconds: 180),
     pageBuilder: (dialogContext, _, _) => _ImageViewer(bytes: bytes, url: url, label: label),
@@ -80,12 +81,13 @@ class _ImageViewer extends StatelessWidget {
                     maxScale: 6,
                     clipBehavior: Clip.none,
                     child: child ??
-                        const Column(
+                        Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.broken_image_outlined, size: 42, color: OcColors.faint),
-                            SizedBox(height: 8),
-                            Text('图片无法显示', style: TextStyle(color: OcColors.faint, fontSize: 13)),
+                            const Icon(Icons.broken_image_outlined, size: 42, color: OcColors.faint),
+                            const SizedBox(height: 8),
+                            Text(context.tr('图片无法显示'),
+                                style: const TextStyle(color: OcColors.faint, fontSize: 13)),
                           ],
                         ),
                   ),

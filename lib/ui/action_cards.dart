@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/models.dart';
+import '../l10n/app_strings.dart';
 import '../theme/app_theme.dart';
 import 'liquid_glass.dart';
 
@@ -29,7 +30,7 @@ class PermissionCard extends StatelessWidget {
             children: [
               const Icon(Icons.shield_outlined, size: 17, color: OcColors.amber),
               const SizedBox(width: 8),
-              const Text('权限请求', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: OcColors.amber)),
+              Text(context.tr('权限请求'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: OcColors.amber)),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(permission.permission,
@@ -60,7 +61,7 @@ class PermissionCard extends StatelessWidget {
                 child: FilledButton(
                   style: FilledButton.styleFrom(minimumSize: const Size(0, 38), textStyle: const TextStyle(fontSize: 13)),
                   onPressed: () => onReply('once'),
-                  child: const Text('允许一次'),
+                  child: Text(context.tr('允许一次')),
                 ),
               ),
               const SizedBox(width: 8),
@@ -68,7 +69,7 @@ class PermissionCard extends StatelessWidget {
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38), textStyle: const TextStyle(fontSize: 13)),
                   onPressed: () => onReply('always'),
-                  child: const Text('始终允许'),
+                  child: Text(context.tr('始终允许')),
                 ),
               ),
               const SizedBox(width: 8),
@@ -77,7 +78,7 @@ class PermissionCard extends StatelessWidget {
                 child: TextButton(
                   style: TextButton.styleFrom(foregroundColor: OcColors.red),
                   onPressed: () => onReply('reject'),
-                  child: const Text('拒绝', style: TextStyle(fontSize: 13)),
+                  child: Text(context.tr('拒绝'), style: const TextStyle(fontSize: 13)),
                 ),
               ),
             ],
@@ -161,7 +162,7 @@ class _QuestionCardState extends State<QuestionCard> {
             children: [
               Icon(Icons.help_outline_rounded, size: 17, color: OcColors.accent),
               SizedBox(width: 8),
-              Text('需要你的回答', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: OcColors.accent)),
+              Text(context.tr('需要你的回答'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: OcColors.accent)),
             ],
           ),
           const SizedBox(height: 10),
@@ -177,7 +178,7 @@ class _QuestionCardState extends State<QuestionCard> {
                 child: FilledButton(
                   style: FilledButton.styleFrom(minimumSize: const Size(0, 38), textStyle: const TextStyle(fontSize: 13)),
                   onPressed: _submit,
-                  child: const Text('提交回答'),
+                  child: Text(context.tr('提交回答')),
                 ),
               ),
               const SizedBox(width: 8),
@@ -186,7 +187,7 @@ class _QuestionCardState extends State<QuestionCard> {
                 child: TextButton(
                   style: TextButton.styleFrom(foregroundColor: OcColors.muted),
                   onPressed: widget.onReject,
-                  child: const Text('跳过', style: TextStyle(fontSize: 13)),
+                  child: Text(context.tr('跳过'), style: const TextStyle(fontSize: 13)),
                 ),
               ),
             ],
@@ -238,10 +239,10 @@ class _QuestionCardState extends State<QuestionCard> {
           TextField(
             controller: _custom[index],
             style: const TextStyle(fontSize: 12.5),
-            decoration: const InputDecoration(
-              hintText: '自定义回答…',
+            decoration: InputDecoration(
+              hintText: context.tr('自定义回答…'),
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             ),
           ),
         ],
