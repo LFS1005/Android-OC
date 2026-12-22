@@ -19,7 +19,9 @@ class PermissionCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(14),
       borderRadius: 24,
+      blur: 18,
       tint: OcColors.amber,
+      backgroundColor: const Color(0xF2292309),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

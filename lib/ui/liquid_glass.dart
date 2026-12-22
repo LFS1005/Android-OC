@@ -21,6 +21,7 @@ class LiquidGlass extends StatefulWidget {
     this.borderRadius = 28,
     this.blur = 0,
     this.tint,
+    this.backgroundColor,
     this.padding,
     this.margin,
     this.width,
@@ -34,6 +35,7 @@ class LiquidGlass extends StatefulWidget {
   final double borderRadius;
   final double blur;
   final Color? tint;
+  final Color? backgroundColor;
   final EdgeInsetsGeometry? padding;
   final EdgeInsetsGeometry? margin;
   final double? width;
@@ -192,15 +194,17 @@ class _LiquidGlassState extends State<LiquidGlass> with SingleTickerProviderStat
     final top = 0.035 + 0.20 * t;
     final mid = 0.012 + 0.055 * t;
     final lens = 0.02 + 0.11 * t;
+    final base = widget.backgroundColor;
+    Color surface(Color overlay) => base == null ? overlay : Color.alphaBlend(overlay, base);
     return BoxDecoration(
       borderRadius: radius,
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
-          Colors.white.withValues(alpha: top),
-          Colors.white.withValues(alpha: mid),
-          tint.withValues(alpha: lens),
+          surface(Colors.white.withValues(alpha: top)),
+          surface(Colors.white.withValues(alpha: mid)),
+          surface(tint.withValues(alpha: lens)),
         ],
         stops: const [0, 0.55, 1],
       ),
