@@ -1,16 +1,21 @@
 package com.vmtst.oc_pocket
 
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.system.Os
+import android.provider.OpenableColumns
 import android.util.Log
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
+import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.FilterInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
@@ -25,6 +30,7 @@ class LocalRuntime(
     private val context: Context,
     private val emitLog: (String) -> Unit,
     private val emitTerminal: (String) -> Unit = {},
+    private val emitBackup: (Map<String, Any>) -> Unit = {},
 ) {
     companion object {
         const val PORT = 4097
@@ -34,6 +40,7 @@ class LocalRuntime(
     }
 
     @Volatile private var phase: String = "idle"
+    @Volatile private var restoring = false
     @Volatile private var message: String = ""
     @Volatile private var error: String? = null
     @Volatile private var process: Process? = null
@@ -62,6 +69,8 @@ class LocalRuntime(
         "message" to message,
         "port" to PORT,
         "error" to (error ?: ""),
+        "alive" to (process?.isAlive ?: false),
+        "restoring" to restoring,
         "rootfsReady" to (File(rootfsDir, ".oc_pocket_rootfs").exists() && File(rootfsDir, "usr/local/bin/opencode").exists()),
     )
 
@@ -102,6 +111,10 @@ class LocalRuntime(
     }
 
     fun start() {
+        if (restoring) {
+            log("start() ignored, restore in progress")
+            return
+        }
         if (phase == "extracting" || phase == "starting" || phase == "ready") {
             log("start() ignored, phase=$phase")
             return
@@ -176,6 +189,148 @@ class LocalRuntime(
                 message = "容器已停止"
             }
             log("容器已停止")
+        }
+    }
+
+    fun restoreRootfsUri(uri: Uri, done: (String?) -> Unit) {
+        if (restoring) {
+            done("busy")
+            return
+        }
+        if ((process?.isAlive ?: false) || phase == "extracting" || phase == "starting" || phase == "ready") {
+            done("runtime_busy")
+            return
+        }
+        restoring = true
+        error = null
+        message = "正在还原容器"
+        emitBackup(mapOf("stage" to "preparing", "done" to 0L, "total" to 0L))
+        worker.execute {
+            val staging = File(baseDir, "rootfs.restore")
+            val retired = File(baseDir, "rootfs.old")
+            try {
+                baseDir.mkdirs()
+                tmpDir.mkdirs()
+                deleteRecursively(staging)
+                if (!staging.mkdirs() && !staging.isDirectory) error("staging_failed")
+                var total = 0L
+                try {
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (index >= 0 && !cursor.isNull(index)) total = maxOf(0L, cursor.getLong(index))
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+                var count = 0
+                var lastReport = 0L
+                val raw = context.contentResolver.openInputStream(uri) ?: error("open_failed")
+                val counting = CountingInputStream(BufferedInputStream(raw, 1 shl 20))
+                counting.use { input ->
+                    TarArchiveInputStream(input).use { tar ->
+                        var entry: TarArchiveEntry? = tar.nextEntry
+                        val stagingRoot = staging.canonicalPath + File.separator
+                        while (entry != null) {
+                            val name = entry.name.trimStart('/')
+                            if (name.isNotEmpty()) {
+                                val out = File(staging, name)
+                                if (!out.canonicalPath.startsWith(stagingRoot) && out.canonicalPath != staging.canonicalPath) {
+                                    throw SecurityException("invalid path: ${entry.name}")
+                                }
+                                when {
+                                    entry.isDirectory -> {
+                                        if (!out.exists() && !out.mkdirs()) error("mkdir_failed")
+                                    }
+                                    entry.isSymbolicLink -> {
+                                        out.parentFile?.mkdirs()
+                                        try {
+                                            Files.deleteIfExists(out.toPath())
+                                        } catch (_: Throwable) {
+                                        }
+                                        Files.createSymbolicLink(out.toPath(), Paths.get(entry.linkName))
+                                    }
+                                    entry.isLink -> {
+                                        out.parentFile?.mkdirs()
+                                        val src = File(staging, entry.linkName.trimStart('/'))
+                                        if (!src.canonicalPath.startsWith(stagingRoot)) throw SecurityException("invalid link")
+                                        try {
+                                            if (src.exists()) Files.createLink(out.toPath(), src.toPath())
+                                        } catch (_: Throwable) {
+                                            if (src.exists()) src.copyTo(out, overwrite = true)
+                                        }
+                                    }
+                                    entry.isFile -> {
+                                        out.parentFile?.mkdirs()
+                                        FileOutputStream(out).use { fos -> tar.copyTo(fos, 1 shl 18) }
+                                        applyMode(out, entry.mode)
+                                    }
+                                }
+                                count++
+                            }
+                            val now = counting.count
+                            if (now - lastReport >= 512 * 1024) {
+                                lastReport = now
+                                emitBackup(mapOf("stage" to "extract", "done" to now, "total" to total, "entries" to count))
+                            }
+                            entry = tar.nextEntry
+                        }
+                    }
+                }
+                val metaFile = File(staging, ".oc-pocket-backup.json")
+                check(metaFile.isFile) { "missing_metadata" }
+                val meta = JSONObject(metaFile.readText())
+                check(meta.optString("format") == "oc-pocket-rootfs") { "unsupported_format" }
+                check(meta.optString("runtimeVersion").isNotBlank()) { "missing_version" }
+                metaFile.delete()
+                check(File(staging, "root").isDirectory) { "missing_root" }
+                check(File(staging, "usr/local/bin/opencode").exists()) { "missing_opencode" }
+                emitBackup(mapOf("stage" to "swap", "done" to total, "total" to total))
+                try {
+                    deleteRecursively(retired)
+                } catch (_: Throwable) {
+                }
+                if (rootfsDir.exists() && !rootfsDir.renameTo(retired)) error("retire_failed")
+                if (!staging.renameTo(rootfsDir)) {
+                    if (retired.exists()) retired.renameTo(rootfsDir)
+                    error("install_failed")
+                }
+                File(rootfsDir, ".oc_pocket_rootfs").writeText(ROOTFS_VERSION)
+                File(rootfsDir, "tmp").mkdirs()
+                File(rootfsDir, "dev").mkdirs()
+                File(rootfsDir, "proc").mkdirs()
+                File(rootfsDir, "sys").mkdirs()
+                try {
+                    deleteRecursively(retired)
+                } catch (_: Throwable) {
+                }
+                error = null
+                phase = "stopped"
+                message = "rootfs 已还原"
+                restoring = false
+                emitBackup(mapOf("stage" to "done", "done" to total, "total" to total))
+                log("restoreRootfsUri: restored rootfs, entries=$count")
+                done(null)
+            } catch (t: Throwable) {
+                log("restoreRootfsUri failed: ${t.javaClass.name}: ${t.message}")
+                try {
+                    deleteRecursively(staging)
+                } catch (_: Throwable) {
+                }
+                if (!rootfsDir.exists() && retired.exists()) {
+                    try {
+                        retired.renameTo(rootfsDir)
+                    } catch (_: Throwable) {
+                    }
+                }
+                restoring = false
+                val code = when (val m = t.message) {
+                    "missing_metadata", "unsupported_format", "missing_version", "missing_root", "missing_opencode", "open_failed" -> m
+                    else -> "restore_failed"
+                }
+                emitBackup(mapOf("stage" to "failed", "done" to 0L, "total" to 0L))
+                done(code)
+            }
         }
     }
 
@@ -521,4 +676,21 @@ class LocalRuntime(
             conn?.disconnect()
         }
     }
+
+private class CountingInputStream(input: InputStream) : FilterInputStream(input) {
+    var count = 0L
+        private set
+
+    override fun read(): Int {
+        val value = super.read()
+        if (value >= 0) count++
+        return value
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        val read = super.read(b, off, len)
+        if (read > 0) count += read
+        return read
+    }
+}
 }

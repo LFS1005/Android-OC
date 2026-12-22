@@ -16,6 +16,9 @@ class LocalRuntimeBridge {
 
   Future<void> stop() => _methods.invokeMethod<void>('stop');
 
+  Future<void> restoreRootfsUri(String uri) =>
+      _methods.invokeMethod<void>('restoreRootfs', {'uri': uri});
+
   Stream<String> logs() => _events.receiveBroadcastStream().map((e) => '$e');
 
   Future<void> exec(String command) => _methods.invokeMethod<void>('exec', command);

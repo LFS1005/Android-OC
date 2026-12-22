@@ -1,5 +1,7 @@
 package com.vmtst.oc_pocket
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -16,6 +18,8 @@ class MainActivity : FlutterActivity() {
     private var access: AccessChannel? = null
     private var pty: LocalPty? = null
     private var ptySink: EventChannel.EventSink? = null
+    private var backupSink: EventChannel.EventSink? = null
+    private var backup: BackupChannel? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -26,8 +30,12 @@ class MainActivity : FlutterActivity() {
         val emitTerminal: (String) -> Unit = { line ->
             mainHandler.post { terminalSink?.success(line) }
         }
-        val rt = LocalRuntime(applicationContext, emit, emitTerminal)
+        val emitBackup: (Map<String, Any>) -> Unit = { event ->
+            mainHandler.post { backupSink?.success(event) }
+        }
+        val rt = LocalRuntime(applicationContext, emit, emitTerminal, emitBackup)
         runtime = rt
+        backup = BackupChannel(this, flutterEngine.dartExecutor.binaryMessenger, filesDir, cacheDir)
         feel = FeelChannel(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
         access = AccessChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         pty = LocalPty(applicationContext) { event ->
@@ -64,6 +72,17 @@ class MainActivity : FlutterActivity() {
 
                 override fun onCancel(arguments: Any?) {
                     ptySink = null
+                }
+            })
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "oc_pocket/backup_events")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    backupSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    backupSink = null
                 }
             })
 
@@ -106,6 +125,19 @@ class MainActivity : FlutterActivity() {
                         rt.stop()
                         result.success(null)
                     }
+                    "restoreRootfs" -> {
+                        val uri = call.argument<String>("uri") ?: ""
+                        if (uri.isEmpty()) {
+                            result.error("invalid", "Backup image URI is missing", null)
+                        } else {
+                            rt.restoreRootfsUri(Uri.parse(uri)) { code ->
+                                mainHandler.post {
+                                    if (code == null) result.success(null)
+                                    else result.error(code, code, null)
+                                }
+                            }
+                        }
+                    }
                     "exec" -> {
                         val command = call.arguments?.toString() ?: ""
                         rt.exec(command)
@@ -120,6 +152,11 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        backup?.onActivityResult(requestCode, resultCode, data)
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -131,6 +168,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         pty?.stop()
+        backup?.dispose()
         runtime?.stop()
         super.onDestroy()
     }

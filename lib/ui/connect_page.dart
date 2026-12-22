@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/app_strings.dart';
 import '../state/appearance_state.dart';
+import '../state/backup_state.dart';
 import '../state/server_state.dart';
 import '../theme/app_theme.dart';
+import 'backup_ui.dart';
 import 'debug_page.dart';
 import 'liquid_glass.dart';
 import 'permission_guide_page.dart';
@@ -40,6 +42,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
   Widget build(BuildContext context) {
     ref.watch(appearanceProvider);
     final server = ref.watch(serverProvider);
+    final backup = ref.watch(backupProvider);
     if (_url.text.isEmpty && server.remoteUrl.isNotEmpty) _url.text = server.remoteUrl;
     if (_password.text.isEmpty && server.password.isNotEmpty) _password.text = server.password;
     final localBusy = server.loading && server.mode == ServerMode.local;
@@ -137,7 +140,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton.icon(
-                        onPressed: localActive ? null : () => ref.read(serverProvider.notifier).connectLocal(),
+                        onPressed: localActive || backup.busy ? null : () => ref.read(serverProvider.notifier).connectLocal(),
                         icon: localActive
                             ? const SizedBox(
                                 width: 16,
@@ -152,6 +155,26 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                                 : context.tr('启动本机容器'))),
                       ),
                     ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: localActive || backup.busy
+                            ? null
+                            : () => runRestoreFlow(context, ref, autoStart: true),
+                        icon: const Icon(Icons.settings_backup_restore_rounded, size: 18),
+                        label: Text(context.tr('从img还原')),
+                      ),
+                    ),
+                    if (backup.busy) ...[
+                      const SizedBox(height: 10),
+                      LinearProgressIndicator(value: backup.stage == 'restore' ? backup.fraction : null, minHeight: 3),
+                      const SizedBox(height: 6),
+                      Text(
+                        backupProgressLabel(context, backup),
+                        style: const TextStyle(color: OcColors.muted, fontSize: 12),
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     Text(
                       context.tr('首次启动会解压内置 Ubuntu rootfs，约需 1–3 分钟；之后直接启动 OpenCode 服务（127.0.0.1:4097）。'),

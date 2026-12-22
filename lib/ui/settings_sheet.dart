@@ -6,6 +6,7 @@ import '../l10n/app_strings.dart';
 import '../state/appearance_state.dart';
 import '../state/server_state.dart';
 import '../theme/app_theme.dart';
+import 'backup_ui.dart';
 import 'debug_page.dart';
 import 'liquid_glass.dart';
 import 'permission_guide_page.dart';
@@ -61,6 +62,8 @@ class SettingsSheet extends ConsumerWidget {
               ),
               const SizedBox(height: 14),
               const _LanguageCard(),
+              const SizedBox(height: 14),
+              const BackupCard(),
               const SizedBox(height: 14),
               _AppearanceCard(appearance: appearance),
               const SizedBox(height: 14),
