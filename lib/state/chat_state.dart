@@ -9,6 +9,8 @@ import '../api/opencode_api.dart';
 import '../debug/diag.dart';
 import 'event_hub.dart';
 
+enum ChatPermissionMode { chatOnly, ask, autoAllow }
+
 class ChatState {
   const ChatState({
     this.messages = const [],
@@ -22,6 +24,7 @@ class ChatState {
     this.error,
     this.model,
     this.agent,
+    this.permissionMode = ChatPermissionMode.ask,
     this.version,
     this.revertMessageID,
     this.forkingMessageID,
@@ -38,6 +41,7 @@ class ChatState {
   final String? error;
   final OcModelRef? model;
   final String? agent;
+  final ChatPermissionMode permissionMode;
   final int? version;
   final String? revertMessageID;
   final String? forkingMessageID;
@@ -72,6 +76,7 @@ class ChatState {
     OcModelRef? model,
     bool clearModel = false,
     String? agent,
+    ChatPermissionMode? permissionMode,
     int? version,
     String? revertMessageID,
     bool clearRevert = false,
@@ -90,6 +95,7 @@ class ChatState {
         error: clearError ? null : (error ?? this.error),
         model: clearModel ? null : (model ?? this.model),
         agent: agent ?? this.agent,
+        permissionMode: permissionMode ?? this.permissionMode,
         version: version ?? this.version,
         revertMessageID: clearRevert ? null : (revertMessageID ?? this.revertMessageID),
         forkingMessageID: clearForking ? null : (forkingMessageID ?? this.forkingMessageID),
@@ -108,8 +114,25 @@ class ChatController extends Notifier<ChatState> {
   int _generation = 0;
   int _deltaCount = 0;
   String? _directory;
+  List<String>? _toolIds;
   bool _initialized = false;
   bool _initializing = false;
+  static const _fallbackToolIds = [
+    'bash',
+    'read',
+    'glob',
+    'grep',
+    'edit',
+    'write',
+    'task',
+    'webfetch',
+    'todowrite',
+    'websearch',
+    'skill',
+    'apply_patch',
+    'question',
+    'invalid',
+  ];
   final _streamTexture = StreamTexture();
   final _toolStates = <String, String>{};
   Timer? _flushTimer;
@@ -128,6 +151,7 @@ class ChatController extends Notifier<ChatState> {
     _initialized = false;
     _initializing = false;
     _directory = null;
+    _toolIds = null;
     if (api == null) return const ChatState(loading: false);
     final hub = ref.watch(eventHubProvider);
     _hub = hub;
@@ -197,6 +221,9 @@ class ChatController extends Notifier<ChatState> {
         clearRevert: !session.reverted,
         clearError: true,
       );
+      if (state.permissionMode == ChatPermissionMode.autoAllow) {
+        _approvePending(permissions);
+      }
     } catch (e, st) {
       if (!_alive(api, generation)) return;
       _initialized = false;
@@ -223,7 +250,37 @@ class ChatController extends Notifier<ChatState> {
       final questions = (await api.questions(directory: _directory)).where((q) => q.sessionID == sessionId).toList();
       if (!ref.mounted) return;
       state = state.copyWith(permissions: permissions, questions: questions);
+      if (state.permissionMode == ChatPermissionMode.autoAllow) {
+        _approvePending(permissions);
+      }
     } catch (_) {}
+  }
+
+  void _approvePending(List<OcPermission> permissions) {
+    if (permissions.isEmpty) return;
+    final ids = permissions.map((p) => p.id).toSet();
+    state = state.copyWith(
+      permissions: state.permissions.where((p) => !ids.contains(p.id)).toList(),
+    );
+    for (final permission in permissions) {
+      unawaited(_autoAllowPermission(permission));
+    }
+  }
+
+  Future<void> _autoAllowPermission(OcPermission permission) async {
+    final api = _api;
+    if (api == null) return;
+    try {
+      await api.replyPermission(permission.id, 'once', directory: _directory);
+      ocLog('chat', 'auto-allowed permission ${permission.id}');
+    } catch (e) {
+      ocLog('chat', 'auto-allow permission failed ${permission.id}: $e');
+      if (!ref.mounted) return;
+      state = state.copyWith(
+        permissions: [...state.permissions.where((p) => p.id != permission.id), permission],
+        error: '$e',
+      );
+    }
   }
 
   void _onEvent(Map<String, dynamic> event) {
@@ -328,9 +385,13 @@ class ChatController extends Notifier<ChatState> {
       case 'permission.asked':
         final p = OcPermission.fromJson(props);
         if (p.sessionID == sessionId) {
-          Feel.haptic(Haptic.approval);
-          final list = [...state.permissions.where((e) => e.id != p.id), p];
-          state = state.copyWith(permissions: list);
+          if (state.permissionMode == ChatPermissionMode.autoAllow) {
+            unawaited(_autoAllowPermission(p));
+          } else {
+            Feel.haptic(Haptic.approval);
+            final list = [...state.permissions.where((e) => e.id != p.id), p];
+            state = state.copyWith(permissions: list);
+          }
         }
       case 'permission.replied':
         final id = props['requestID']?.toString() ?? props['id']?.toString();
@@ -609,6 +670,11 @@ class ChatController extends Notifier<ChatState> {
     );
     _hub?.ensureFresh();
     try {
+      Map<String, bool>? tools;
+      if (state.permissionMode == ChatPermissionMode.chatOnly) {
+        final ids = await _resolveToolIds();
+        tools = {for (final id in ids) id: false};
+      }
       await api.promptAsync(
         sessionId,
         text: text,
@@ -616,6 +682,7 @@ class ChatController extends Notifier<ChatState> {
         messageID: messageID,
         model: state.model,
         agent: state.agent,
+        tools: tools,
         directory: _directory,
       );
       ocLog('chat', 'send accepted session=$sessionId messageID=$messageID');
@@ -797,6 +864,32 @@ class ChatController extends Notifier<ChatState> {
   void setModel(OcModelRef? model) => state = state.copyWith(model: model, clearModel: model == null);
 
   void setAgent(String? agent) => state = state.copyWith(agent: agent);
+
+  void setPermissionMode(ChatPermissionMode mode) {
+    if (state.permissionMode == mode) return;
+    state = state.copyWith(permissionMode: mode);
+    if (mode == ChatPermissionMode.autoAllow) {
+      _approvePending([...state.permissions]);
+    }
+  }
+
+  Future<List<String>> _resolveToolIds() async {
+    final cached = _toolIds;
+    if (cached != null) return cached;
+    try {
+      final api = _api;
+      if (api != null) {
+        final ids = await api.toolIds(directory: _directory);
+        if (ids.isNotEmpty) {
+          _toolIds = ids;
+          return ids;
+        }
+      }
+    } catch (e) {
+      ocLog('chat', 'tool ids fetch failed: $e');
+    }
+    return _fallbackToolIds;
+  }
 
   void clearError() => state = state.copyWith(clearError: true);
 }

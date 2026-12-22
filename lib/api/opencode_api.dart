@@ -300,6 +300,7 @@ class OcApi {
     String? messageID,
     OcModelRef? model,
     String? agent,
+    Map<String, bool>? tools,
     String? variant,
     String? directory,
   }) async {
@@ -307,6 +308,7 @@ class OcApi {
       'messageID': ?messageID,
       if (model != null) 'model': model.toJson(),
       if (agent != null && agent.isNotEmpty) 'agent': agent,
+      'tools': ?tools,
       if (variant != null && variant.isNotEmpty) 'variant': variant,
       'parts': [
         if (text.trim().isNotEmpty) {'type': 'text', 'text': text},
@@ -374,6 +376,11 @@ class OcApi {
         .whereType<Map>()
         .map((e) => OcAgent.fromJson(e.cast<String, dynamic>()))
         .toList();
+  }
+
+  Future<List<String>> toolIds({String? directory}) async {
+    final raw = await _send('GET', '/experimental/tool/ids', directory: directory);
+    return (raw as List? ?? const []).whereType<String>().toList();
   }
 
   Future<List<OcCommand>> commands({String? directory}) async {

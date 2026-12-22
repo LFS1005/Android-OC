@@ -690,6 +690,92 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
+  String _permissionModeLabel(ChatPermissionMode mode) => switch (mode) {
+        ChatPermissionMode.chatOnly => '对话（禁用tools）',
+        ChatPermissionMode.ask => '正常询问',
+        ChatPermissionMode.autoAllow => '自动允许',
+      };
+
+  String _permissionModeDescription(ChatPermissionMode mode) => switch (mode) {
+        ChatPermissionMode.chatOnly => '只进行纯对话，不调用任何工具',
+        ChatPermissionMode.ask => '工具需要授权时弹出确认',
+        ChatPermissionMode.autoAllow => '自动允许工具权限申请',
+      };
+
+  Widget _permissionModeCapsule(ChatState chat) {
+    final label = _permissionModeLabel(chat.permissionMode);
+    return _glassSurface(
+      radius: 999,
+      blur: 0,
+      shadow: false,
+      interactive: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: () => _pickPermissionMode(chat),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(9, 7, 6, 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.security_rounded, size: 14, color: OcColors.muted),
+              const SizedBox(width: 5),
+              Text(label,
+                  style: const TextStyle(fontSize: 12.5, color: OcColors.text, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 1),
+              const Icon(Icons.chevron_right_rounded, size: 15, color: OcColors.faint),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _pickPermissionMode(ChatState chat) {
+    Feel.tap();
+    showGlassSheet<void>(
+      context,
+      height: MediaQuery.of(context).size.height * 0.44,
+      child: Builder(builder: (context) {
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+              child: Row(
+                children: [
+                  Icon(Icons.security_rounded, size: 18, color: OcColors.accent),
+                  const SizedBox(width: 8),
+                  const Text('权限选择', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                children: [
+                  for (final mode in ChatPermissionMode.values)
+                    ListTile(
+                      title: Text(_permissionModeLabel(mode), style: const TextStyle(fontSize: 13.5)),
+                      subtitle: Text(
+                        _permissionModeDescription(mode),
+                        style: const TextStyle(fontSize: 11.5, color: OcColors.muted),
+                      ),
+                      trailing: chat.permissionMode == mode
+                          ? Icon(Icons.check_rounded, size: 18, color: OcColors.accent)
+                          : null,
+                      onTap: () {
+                        Feel.tick();
+                        ref.read(chatProvider(widget.sessionId).notifier).setPermissionMode(mode);
+                        Navigator.pop(context);
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
+        );
+      }),
+    );
+  }
+
   Widget _composer(ChatState chat, List<OcCommand> commands, CatalogState? catalog, OcModelInfo? modelInfo) {
     final agentLabel = chat.agent == null || chat.agent!.isEmpty ? 'build' : chat.agent!;
     final ctx = modelInfo?.contextLimit ?? 0;
@@ -802,7 +888,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ),
               Padding(
                 padding: const EdgeInsets.only(left: 2, bottom: 8),
-                child: Row(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     _modeMetricsCapsule(
                       chat: chat,
@@ -812,6 +901,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       ctx: ctx,
                       speed: speed,
                     ),
+                    _permissionModeCapsule(chat),
                   ],
                 ),
               ),
