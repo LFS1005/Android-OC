@@ -1218,6 +1218,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   void _pickAgent(ChatState chat, CatalogState? catalog) {
     Feel.tap();
+    final agents = [...?catalog?.agents];
+    OcAgent? find(String name) {
+      for (final a in agents) {
+        if (a.name.toLowerCase() == name) return a;
+      }
+      return null;
+    }
+
+    final build = find('build') ?? const OcAgent(name: 'build', description: '', mode: 'primary');
+    final plan = find('plan') ?? const OcAgent(name: 'plan', description: '', mode: 'primary');
+    final ordered = [
+      build,
+      plan,
+      ...agents.where((a) {
+        final name = a.name.toLowerCase();
+        return name != 'build' && name != 'plan';
+      }),
+    ];
     showGlassSheet<void>(
       context,
       height: MediaQuery.of(context).size.height * 0.58,
@@ -1237,36 +1255,36 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               Expanded(
                 child: ListView(
                   children: [
-                    ListTile(
-                      title: const Text('默认 Agent', style: TextStyle(fontSize: 13.5)),
-                      trailing: chat.agent == null
-                          ? Icon(Icons.check_rounded, size: 18, color: OcColors.accent)
-                          : null,
-                      onTap: () {
-                        Feel.tick();
-                        ref.read(chatProvider(widget.sessionId).notifier).setAgent(null);
-                        Navigator.pop(context);
-                      },
-                    ),
-                    const Divider(height: 1),
-                    for (final agent in catalog?.agents ?? const <OcAgent>[])
-                      ListTile(
-                        title: Text(agent.name, style: const TextStyle(fontSize: 13.5)),
-                        subtitle: Text(
-                          agent.description.isEmpty ? agent.mode : agent.description,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5, color: OcColors.muted),
-                        ),
-                        trailing: chat.agent == agent.name
-                            ? Icon(Icons.check_rounded, size: 18, color: OcColors.accent)
-                            : null,
-                        onTap: () {
-                          Feel.tick();
-                          ref.read(chatProvider(widget.sessionId).notifier).setAgent(agent.name);
-                          Navigator.pop(context);
-                        },
-                      ),
+                    for (final agent in ordered)
+                      Builder(builder: (_) {
+                        final name = agent.name.toLowerCase();
+                        final color = name == 'build'
+                            ? OcColors.defaultAccent
+                            : name == 'plan'
+                                ? OcColors.amber
+                                : OcColors.text;
+                        final selected = name == 'build'
+                            ? chat.agent == null || chat.agent!.isEmpty || chat.agent!.toLowerCase() == 'build'
+                            : chat.agent == agent.name;
+                        return ListTile(
+                          title: Text(agent.name,
+                              style: TextStyle(fontSize: 13.5, color: color, fontWeight: FontWeight.w600)),
+                          subtitle: Text(
+                            agent.description.isEmpty ? agent.mode.isEmpty ? name : agent.mode : agent.description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5, color: OcColors.muted),
+                          ),
+                          trailing: selected
+                              ? Icon(Icons.check_rounded, size: 18, color: color)
+                              : null,
+                          onTap: () {
+                            Feel.tick();
+                            ref.read(chatProvider(widget.sessionId).notifier).setAgent(agent.name);
+                            Navigator.pop(context);
+                          },
+                        );
+                      }),
                   ],
                 ),
               ),
