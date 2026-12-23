@@ -63,8 +63,9 @@ class SessionsController extends Notifier<SessionsState> {
     final started = DateTime.now();
     state = state.copyWith(loading: true, clearError: true);
     try {
-      final sessions = await api.sessions();
-      final statuses = await api.statuses();
+      final results = await Future.wait<Object>([api.sessions(), api.statuses()]);
+      final sessions = results[0] as List<OcSession>;
+      final statuses = results[1] as Map<String, dynamic>;
       final parsed = <String, String>{};
       for (final entry in statuses.entries) {
         final v = entry.value;
@@ -80,10 +81,11 @@ class SessionsController extends Notifier<SessionsState> {
 
   void _onEvent(Map<String, dynamic> event) {
     final type = event['type']?.toString() ?? '';
-    final props = (event['properties'] as Map?)?.cast<String, dynamic>() ?? const {};
-    if (type != 'message.part.updated' && type != 'message.updated' && type != 'message.part.delta') {
-      ocLog('sessions', 'event $type ${props['sessionID'] ?? ''}');
+    if (type == 'message.part.updated' || type == 'message.updated' || type == 'message.part.delta') {
+      return;
     }
+    final props = (event['properties'] as Map?)?.cast<String, dynamic>() ?? const {};
+    ocLog('sessions', 'event $type ${props['sessionID'] ?? ''}');
     switch (type) {
       case 'session.created':
       case 'session.updated':

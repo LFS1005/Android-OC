@@ -29,6 +29,8 @@ class ChatPage extends ConsumerStatefulWidget {
 }
 
 class _ChatPageState extends ConsumerState<ChatPage> {
+  static final _whitespace = RegExp(r'\s');
+
   final _input = TextEditingController();
   final _scroll = ScrollController();
   String _signature = '';
@@ -43,6 +45,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   double _bottomHeight = 0;
   double _topHeight = 0;
   final List<OcAttachment> _images = [];
+  Widget? _cachedInputRow;
+  String _cachedInputRowKey = '';
 
   @override
   void initState() {
@@ -81,7 +85,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   }
 
   void _onInputChanged() {
-    final slash = _input.text.startsWith('/') && !_input.text.contains(RegExp(r'\s'));
+    final slash = _input.text.startsWith('/') && !_whitespace.hasMatch(_input.text);
     final hasText = _input.text.trim().isNotEmpty;
     if (slash != _slash || hasText != _hasText) {
       setState(() {
@@ -108,6 +112,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final catalog = ref.watch(catalogProvider).value;
     final session = _findSession(sessions.sessions);
     final modelInfo = _currentModel(chat, catalog, session);
+    final usage = _usage(chat);
     final signature =
         '${chat.messages.length}|${chat.running}|${chat.messages.isEmpty ? 0 : chat.messages.last.parts.length}|${chat.messages.isEmpty ? 0 : (chat.messages.last.parts.isEmpty ? 0 : (chat.messages.last.parts.last['text']?.toString().length ?? 0))}';
     if (signature != _signature) {
@@ -122,7 +127,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final lastAssistantIndex = chat.messages.lastIndexWhere((m) => m.role == 'assistant');
     final inputText = _input.text;
     final slashQuery =
-        inputText.startsWith('/') && !inputText.contains(RegExp(r'\s')) ? inputText.substring(1).toLowerCase() : null;
+        inputText.startsWith('/') && !_whitespace.hasMatch(inputText) ? inputText.substring(1).toLowerCase() : null;
     final commands = slashQuery == null
         ? const <OcCommand>[]
         : catalog?.commands
@@ -219,7 +224,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                             ),
                           ),
                         ),
-                      _composer(chat, commands, catalog, modelInfo),
+                      _composer(chat, commands, catalog, modelInfo, usage),
                     ],
                   ),
                 ),
@@ -237,7 +242,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _header(context, chat, session, catalog, modelInfo),
+                      _header(context, chat, session, catalog, modelInfo, usage),
                       if (chat.reverted && _revertVisible) _revertBanner(chat),
                       if (chat.error != null)
                         Container(
@@ -350,13 +355,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  Widget _header(
-      BuildContext context, ChatState chat, OcSession? session, CatalogState? catalog, OcModelInfo? modelInfo) {
+  Widget _header(BuildContext context, ChatState chat, OcSession? session, CatalogState? catalog,
+      OcModelInfo? modelInfo, (int, int) usage) {
     final modelLabel = modelInfo?.name.isNotEmpty == true
         ? modelInfo!.name
         : (chat.model?.modelID ?? (session?.modelLabel.isNotEmpty == true ? session!.modelLabel : context.tr('默认模型')));
     final ctx = modelInfo?.contextLimit ?? 0;
-    final usage = _usage(chat);
     final used = usage.$1 > 0 ? usage.$1 : (session?.totalTokens ?? 0);
     final speed = usage.$2;
     final dotColor = chat.running ? OcColors.amber : OcColors.green;
@@ -437,6 +441,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     int used = 0;
     int speed = 0;
     final messages = chat.messages;
+    final lastAssistantIndex = messages.lastIndexWhere((m) => m.role == 'assistant');
     for (var i = messages.length - 1; i >= 0; i--) {
       final m = messages[i];
       if (m.role != 'assistant') continue;
@@ -456,8 +461,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           if (seconds > 0.25) speed = (output / seconds).round();
         }
       }
-      if (speed == 0 && chat.running && i == messages.lastIndexWhere((e) => e.role == 'assistant')) {
-        final textLen = m.plainText.length;
+      if (speed == 0 && chat.running && i == lastAssistantIndex) {
+        var textLen = 0;
+        var nonEmpty = 0;
+        for (final p in m.parts) {
+          if (p['type'] != 'text') continue;
+          final t = p['text']?.toString() ?? '';
+          if (t.trim().isEmpty) continue;
+          textLen += t.length;
+          nonEmpty++;
+        }
+        if (nonEmpty > 1) textLen += (nonEmpty - 1) * 2;
         final est = (textLen / 4).round();
         if (est > 0 && created > 0) {
           final seconds = (DateTime.now().millisecondsSinceEpoch - created) / 1000.0;
@@ -769,10 +783,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  Widget _composer(ChatState chat, List<OcCommand> commands, CatalogState? catalog, OcModelInfo? modelInfo) {
+  Widget _composer(ChatState chat, List<OcCommand> commands, CatalogState? catalog, OcModelInfo? modelInfo,
+      (int, int) usage) {
     final agentLabel = chat.agent == null || chat.agent!.isEmpty ? 'build' : chat.agent!;
     final ctx = modelInfo?.contextLimit ?? 0;
-    final usage = _usage(chat);
     final used = usage.$1;
     final speed = usage.$2;
     final visionWarning = _images.isNotEmpty && modelInfo != null && !modelInfo.attachment;
@@ -897,82 +911,91 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(26),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      Colors.white.withValues(alpha: 0.13),
-                      Colors.white.withValues(alpha: 0.04),
-                      OcColors.accent.withValues(alpha: 0.08),
-                    ],
-                  ),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.17), width: 0.9),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.18),
-                      blurRadius: 14,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    _composerKey(
-                      icon: Icons.add_rounded,
-                      tooltip: context.tr('更多操作'),
-                      onTap: () => _openPlusMenu(chat),
-                    ),
-                    const SizedBox(width: 2),
-                    Expanded(
-                      child: TextField(
-                        controller: _input,
-                        minLines: 1,
-                        maxLines: 6,
-                        keyboardType: TextInputType.multiline,
-                        textInputAction: TextInputAction.newline,
-                        cursorColor: OcColors.accent,
-                        textAlignVertical: TextAlignVertical.center,
-                        style: const TextStyle(fontSize: 15, height: 1.35, color: OcColors.text),
-                        decoration: InputDecoration(
-                          hintText: context.tr('给 OpenCode 发消息…'),
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding: EdgeInsets.fromLTRB(6, 8, 6, 8),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    if (chat.running)
-                      _composerKey(
-                        icon: Icons.stop_rounded,
-                        tooltip: context.tr('停止'),
-                        color: OcColors.red,
-                        busy: chat.stopping,
-                        onTap: chat.stopping ? null : () => ref.read(chatProvider(widget.sessionId).notifier).stop(),
-                      )
-                    else
-                      _composerKey(
-                        icon: Icons.arrow_upward_rounded,
-                        tooltip: context.tr('发送'),
-                        filled: _hasText || _images.isNotEmpty,
-                        busy: chat.sending,
-                        onTap: (_hasText || _images.isNotEmpty) && !chat.sending ? _send : null,
-                      ),
-                  ],
-                ),
-              ),
+              _inputRow(context, chat),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Widget _inputRow(BuildContext context, ChatState chat) {
+    final key = '$currentLanguageCode|${OcColors.accent.toARGB32()}|${chat.running}|${chat.stopping}|${chat.sending}|$_hasText|${_images.isNotEmpty}';
+    if (_cachedInputRow == null || _cachedInputRowKey != key) {
+      _cachedInputRowKey = key;
+      _cachedInputRow = Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(26),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Colors.white.withValues(alpha: 0.13),
+              Colors.white.withValues(alpha: 0.04),
+              OcColors.accent.withValues(alpha: 0.08),
+            ],
+          ),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.17), width: 0.9),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.18),
+              blurRadius: 14,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            _composerKey(
+              icon: Icons.add_rounded,
+              tooltip: context.tr('更多操作'),
+              onTap: _openPlusMenu,
+            ),
+            const SizedBox(width: 2),
+            Expanded(
+              child: TextField(
+                controller: _input,
+                minLines: 1,
+                maxLines: 6,
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                cursorColor: OcColors.accent,
+                textAlignVertical: TextAlignVertical.center,
+                style: const TextStyle(fontSize: 15, height: 1.35, color: OcColors.text),
+                decoration: InputDecoration(
+                  hintText: context.tr('给 OpenCode 发消息…'),
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.fromLTRB(6, 8, 6, 8),
+                ),
+              ),
+            ),
+            const SizedBox(width: 2),
+            if (chat.running)
+              _composerKey(
+                icon: Icons.stop_rounded,
+                tooltip: context.tr('停止'),
+                color: OcColors.red,
+                busy: chat.stopping,
+                onTap: chat.stopping ? null : () => ref.read(chatProvider(widget.sessionId).notifier).stop(),
+              )
+            else
+              _composerKey(
+                icon: Icons.arrow_upward_rounded,
+                tooltip: context.tr('发送'),
+                filled: _hasText || _images.isNotEmpty,
+                busy: chat.sending,
+                onTap: (_hasText || _images.isNotEmpty) && !chat.sending ? _send : null,
+              ),
+          ],
+        ),
+      );
+    }
+    return _cachedInputRow!;
   }
 
   Widget _composerKey({
@@ -1020,7 +1043,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  Future<void> _openPlusMenu(ChatState chat) async {
+  Future<void> _openPlusMenu() async {
+    final chat = ref.read(chatProvider(widget.sessionId));
     Feel.press();
     final value = await showGlassSheet<String>(
       context,

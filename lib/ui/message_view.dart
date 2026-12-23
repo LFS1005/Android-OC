@@ -253,7 +253,7 @@ class _QuietAction extends StatelessWidget {
   }
 }
 
-class _UserMessage extends StatelessWidget {
+class _UserMessage extends StatefulWidget {
   const _UserMessage({
     required this.message,
     required this.showActions,
@@ -267,6 +267,36 @@ class _UserMessage extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onCopy;
   final VoidCallback? onRevert;
+
+  @override
+  State<_UserMessage> createState() => _UserMessageState();
+}
+
+class _UserMessageState extends State<_UserMessage> {
+  final Map<String, Uint8List> _decodedImages = {};
+  OcMessage? _builtMessage;
+  bool? _builtShowActions;
+  bool? _builtHasRevert;
+  String? _builtStamp;
+  Widget? _builtWidget;
+
+  OcMessage get message => widget.message;
+  bool get showActions => widget.showActions;
+  VoidCallback get onTap => widget.onTap;
+  VoidCallback get onCopy => widget.onCopy;
+  VoidCallback? get onRevert => widget.onRevert;
+
+  Uint8List? _decodeImage(String url) {
+    final cached = _decodedImages[url];
+    if (cached != null) return cached;
+    try {
+      final decoded = base64Decode(url.substring(url.indexOf(',') + 1));
+      _decodedImages[url] = decoded;
+      return decoded;
+    } catch (_) {
+      return null;
+    }
+  }
 
   void _showImageMenu(BuildContext context) {
     final sheetContext = context;
@@ -301,6 +331,24 @@ class _UserMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final language = AppLocaleScope.of(context);
+    final stamp = '$language|${OcColors.accent.toARGB32()}';
+    final hasRevert = widget.onRevert != null;
+    if (_builtWidget == null ||
+        !identical(_builtMessage, widget.message) ||
+        _builtShowActions != widget.showActions ||
+        _builtHasRevert != hasRevert ||
+        _builtStamp != stamp) {
+      _builtMessage = widget.message;
+      _builtShowActions = widget.showActions;
+      _builtHasRevert = hasRevert;
+      _builtStamp = stamp;
+      _builtWidget = _buildMessage(context);
+    }
+    return _builtWidget!;
+  }
+
+  Widget _buildMessage(BuildContext context) {
     final text = message.plainText;
     final images = <Widget>[];
     for (final part in message.parts) {
@@ -313,10 +361,10 @@ class _UserMessage extends StatelessWidget {
       String? remoteUrl;
       Widget? child;
       if (url.startsWith('data:')) {
-        try {
-          bytes = base64Decode(url.substring(url.indexOf(',') + 1));
+        bytes = _decodeImage(url);
+        if (bytes != null) {
           child = Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
-        } catch (_) {}
+        }
       } else if (url.startsWith('http')) {
         remoteUrl = url;
         child = Image.network(url, fit: BoxFit.cover);
@@ -352,8 +400,8 @@ class _UserMessage extends StatelessWidget {
           ],
           if (text.isNotEmpty)
             GestureDetector(
-              onTap: onTap,
-              onLongPress: onTap,
+              onTap: () => widget.onTap(),
+              onLongPress: () => widget.onTap(),
               behavior: HitTestBehavior.translucent,
               child: Align(
                 alignment: Alignment.centerRight,
@@ -366,7 +414,7 @@ class _UserMessage extends StatelessWidget {
                   sheen: 0.08,
                   child: SelectableText(
                     text,
-                    onTap: onTap,
+                    onTap: () => widget.onTap(),
                     style: const TextStyle(color: OcColors.text, fontSize: 15, height: 1.5),
                   ),
                 ),
@@ -382,9 +430,12 @@ class _UserMessage extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _QuietAction(icon: Icons.copy_rounded, tooltip: context.tr('复制'), onTap: onCopy),
-                        if (onRevert != null)
-                          _QuietAction(icon: Icons.undo_rounded, tooltip: context.tr('撤回并填入输入框'), onTap: onRevert),
+                        _QuietAction(icon: Icons.copy_rounded, tooltip: context.tr('复制'), onTap: () => widget.onCopy()),
+                        if (widget.onRevert != null)
+                          _QuietAction(
+                              icon: Icons.undo_rounded,
+                              tooltip: context.tr('撤回并填入输入框'),
+                              onTap: () => widget.onRevert?.call()),
                       ],
                     ),
                   )
@@ -422,52 +473,150 @@ class _AssistantMessage extends StatefulWidget {
 }
 
 class _AssistantMessageState extends State<_AssistantMessage> {
+  final Map<String, _CachedAssistantPart> _partCache = {};
+  String _cacheStamp = '';
+
   @override
   Widget build(BuildContext context) {
     final message = widget.message;
     final parts = message.parts;
+    final stamp = '$currentLanguageCode|${OcColors.accent.toARGB32()}';
+    if (stamp != _cacheStamp) {
+      _cacheStamp = stamp;
+      _partCache.clear();
+    }
     final streaming = message.info['time']?['completed'] == null && message.info['error'] == null;
     final children = <Widget>[];
     var lastWasProcess = false;
     for (final part in parts) {
       final type = part['type']?.toString() ?? '';
-      final key = ValueKey('${message.id}:${part['id'] ?? type}');
+      final cacheKey = '${message.id}:${part['id'] ?? type}';
+      final key = ValueKey(cacheKey);
       switch (type) {
         case 'reasoning':
           final text = (part['text'] ?? part['reasoning'] ?? '').toString();
           if (text.trim().isEmpty) continue;
           final active = part['time']?['end'] == null && streaming;
-          children.add(_ThinkingPill(key: key, text: text, active: active));
+          final cached = _partCache[cacheKey];
+          final Widget partWidget;
+          if (cached != null &&
+              identical(cached.part, part) &&
+              cached.streaming == streaming &&
+              cached.active == active &&
+              cached.running == false) {
+            partWidget = cached.widget;
+          } else {
+            partWidget = _ThinkingPill(key: key, text: text, active: active);
+            _partCache[cacheKey] = _CachedAssistantPart(
+              part: part,
+              streaming: streaming,
+              active: active,
+              running: false,
+              widget: partWidget,
+            );
+          }
+          children.add(partWidget);
           lastWasProcess = true;
         case 'tool':
-          final info = _ToolInfo.fromPart(part);
-          if (info == null) continue;
-          final running = info.status == 'running' || info.status == 'pending';
-          children.add(_ToolRow(key: key, info: info, running: running));
+          final cached = _partCache[cacheKey];
+          final Widget partWidget;
+          if (cached != null &&
+              identical(cached.part, part) &&
+              cached.streaming == streaming &&
+              cached.active == false) {
+            partWidget = cached.widget;
+          } else {
+            final info = _ToolInfo.fromPart(part);
+            if (info == null) continue;
+            final running = info.status == 'running' || info.status == 'pending';
+            partWidget = _ToolRow(key: key, info: info, running: running);
+            _partCache[cacheKey] = _CachedAssistantPart(
+              part: part,
+              streaming: streaming,
+              active: false,
+              running: running,
+              widget: partWidget,
+            );
+          }
+          children.add(partWidget);
           lastWasProcess = true;
         case 'text':
           final text = part['text']?.toString() ?? '';
           if (text.trim().isEmpty) continue;
           if (lastWasProcess) children.add(const SizedBox(height: 8));
-          children.add(Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: RichMarkdown(
-              text,
+          final cached = _partCache[cacheKey];
+          final Widget partWidget;
+          if (cached != null &&
+              identical(cached.part, part) &&
+              cached.streaming == streaming &&
+              cached.active == false &&
+              cached.running == false) {
+            partWidget = cached.widget;
+          } else {
+            partWidget = Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: RichMarkdown(
+                text,
+                streaming: streaming,
+                style: const TextStyle(color: OcColors.text, fontSize: 15, height: 1.62),
+              ),
+            );
+            _partCache[cacheKey] = _CachedAssistantPart(
+              part: part,
               streaming: streaming,
-              style: const TextStyle(color: OcColors.text, fontSize: 15, height: 1.62),
-            ),
-          ));
+              active: false,
+              running: false,
+              widget: partWidget,
+            );
+          }
+          children.add(partWidget);
           lastWasProcess = false;
         case 'file':
-          children.add(_FileRow(
-            key: key,
-            name: part['filename']?.toString() ?? part['name']?.toString() ?? context.tr('文件'),
-            detail: part['url']?.toString() ?? part['mime']?.toString() ?? '',
-          ));
+          final cached = _partCache[cacheKey];
+          final Widget partWidget;
+          if (cached != null &&
+              identical(cached.part, part) &&
+              cached.streaming == streaming &&
+              cached.active == false &&
+              cached.running == false) {
+            partWidget = cached.widget;
+          } else {
+            partWidget = _FileRow(
+              key: key,
+              name: part['filename']?.toString() ?? part['name']?.toString() ?? context.tr('文件'),
+              detail: part['url']?.toString() ?? part['mime']?.toString() ?? '',
+            );
+            _partCache[cacheKey] = _CachedAssistantPart(
+              part: part,
+              streaming: streaming,
+              active: false,
+              running: false,
+              widget: partWidget,
+            );
+          }
+          children.add(partWidget);
           lastWasProcess = true;
         case 'patch':
-          final files = (part['files'] as List? ?? const []).map((e) => '$e').join(', ');
-          children.add(_FileRow(key: key, name: files.isEmpty ? context.tr('代码修改') : files, detail: 'patch'));
+          final cached = _partCache[cacheKey];
+          final Widget partWidget;
+          if (cached != null &&
+              identical(cached.part, part) &&
+              cached.streaming == streaming &&
+              cached.active == false &&
+              cached.running == false) {
+            partWidget = cached.widget;
+          } else {
+            final files = (part['files'] as List? ?? const []).map((e) => '$e').join(', ');
+            partWidget = _FileRow(key: key, name: files.isEmpty ? context.tr('代码修改') : files, detail: 'patch');
+            _partCache[cacheKey] = _CachedAssistantPart(
+              part: part,
+              streaming: streaming,
+              active: false,
+              running: false,
+              widget: partWidget,
+            );
+          }
+          children.add(partWidget);
           lastWasProcess = true;
         default:
           break;
@@ -533,6 +682,22 @@ class _AssistantMessageState extends State<_AssistantMessage> {
       ),
     );
   }
+}
+
+class _CachedAssistantPart {
+  const _CachedAssistantPart({
+    required this.part,
+    required this.streaming,
+    required this.active,
+    required this.running,
+    required this.widget,
+  });
+
+  final Map<String, dynamic> part;
+  final bool streaming;
+  final bool active;
+  final bool running;
+  final Widget widget;
 }
 
 class _ThinkingPill extends StatefulWidget {

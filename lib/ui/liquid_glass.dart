@@ -56,6 +56,21 @@ class _LiquidGlassState extends State<LiquidGlass> with SingleTickerProviderStat
   Size? _measuredSize;
   Offset? _downAt;
   bool _down = false;
+  double? _radiusKey;
+  BorderRadius? _radiusValue;
+  double? _fillRadius;
+  Color? _fillTint;
+  Color? _fillBase;
+  double? _fillTransparency;
+  BoxDecoration? _fillValue;
+  ui.ImageFilter? _blurFilter;
+  double? _blurSigma;
+  _GlassRimPainter? _rimPainter;
+  double? _painterRadius;
+  Color? _painterTint;
+  double? _painterSheen;
+  double? _painterHighlight;
+  Color? _painterTouchColor;
 
   @override
   void initState() {
@@ -103,26 +118,70 @@ class _LiquidGlassState extends State<LiquidGlass> with SingleTickerProviderStat
     _press.animateTo(0, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic);
   }
 
+  BorderRadius _borderRadiusFor(double radius) {
+    if (_radiusKey == radius && _radiusValue != null) return _radiusValue!;
+    _radiusKey = radius;
+    _radiusValue = BorderRadius.circular(radius);
+    return _radiusValue!;
+  }
+
+  ui.ImageFilter _blurFilterFor(double sigma) {
+    if (_blurSigma == sigma && _blurFilter != null) return _blurFilter!;
+    _blurSigma = sigma;
+    _blurFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
+    return _blurFilter!;
+  }
+
+  _GlassRimPainter _rimPainterFor({
+    required double radius,
+    required Color tint,
+    required double sheen,
+    required double highlight,
+    required Color touchColor,
+  }) {
+    if (_rimPainter != null &&
+        _painterRadius == radius &&
+        _painterTint == tint &&
+        _painterSheen == sheen &&
+        _painterHighlight == highlight &&
+        _painterTouchColor == touchColor) {
+      return _rimPainter!;
+    }
+    _painterRadius = radius;
+    _painterTint = tint;
+    _painterSheen = sheen;
+    _painterHighlight = highlight;
+    _painterTouchColor = touchColor;
+    _rimPainter = _GlassRimPainter(
+      radius: radius,
+      tint: tint,
+      sheen: sheen,
+      highlight: highlight,
+      press: _press,
+      touch: _touch,
+      longPress: _longPress,
+      touchColor: touchColor,
+    );
+    return _rimPainter!;
+  }
+
   @override
   Widget build(BuildContext context) {
     final radius = widget.borderRadius;
-    final r = BorderRadius.circular(radius);
+    final r = _borderRadiusFor(radius);
     final tint = widget.tint ?? OcColors.accent;
-    final fill = _fillDecoration(r, tint);
+    final fill = _fillDecoration(radius, r, tint);
 
     Widget content = DecoratedBox(
       decoration: fill,
       child: widget.padding == null ? widget.child : Padding(padding: widget.padding!, child: widget.child),
     );
 
-    final painter = _GlassRimPainter(
+    final painter = _rimPainterFor(
       radius: radius,
       tint: tint,
       sheen: widget.sheen,
       highlight: OcGlass.highlight,
-      press: _press,
-      touch: _touch,
-      longPress: _longPress,
       touchColor: widget.touchColor ?? tint,
     );
 
@@ -130,7 +189,7 @@ class _LiquidGlassState extends State<LiquidGlass> with SingleTickerProviderStat
       content = ClipRRect(
         borderRadius: r,
         child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: widget.blur, sigmaY: widget.blur),
+          filter: _blurFilterFor(widget.blur),
           child: CustomPaint(foregroundPainter: painter, child: content),
         ),
       );
@@ -189,14 +248,25 @@ class _LiquidGlassState extends State<LiquidGlass> with SingleTickerProviderStat
     return content;
   }
 
-  BoxDecoration _fillDecoration(BorderRadius radius, Color tint) {
+  BoxDecoration _fillDecoration(double radiusValue, BorderRadius radius, Color tint) {
     final t = OcGlass.transparency.clamp(0.0, 1.0);
+    final base = widget.backgroundColor;
+    if (_fillValue != null &&
+        _fillRadius == radiusValue &&
+        _fillTint == tint &&
+        _fillBase == base &&
+        _fillTransparency == t) {
+      return _fillValue!;
+    }
     final top = 0.035 + 0.20 * t;
     final mid = 0.012 + 0.055 * t;
     final lens = 0.02 + 0.11 * t;
-    final base = widget.backgroundColor;
     Color surface(Color overlay) => base == null ? overlay : Color.alphaBlend(overlay, base);
-    return BoxDecoration(
+    _fillRadius = radiusValue;
+    _fillTint = tint;
+    _fillBase = base;
+    _fillTransparency = t;
+    _fillValue = BoxDecoration(
       borderRadius: radius,
       gradient: LinearGradient(
         begin: Alignment.topLeft,
@@ -213,6 +283,7 @@ class _LiquidGlassState extends State<LiquidGlass> with SingleTickerProviderStat
         width: 0.8,
       ),
     );
+    return _fillValue!;
   }
 }
 

@@ -66,93 +66,109 @@ abstract final class OcGlass {
 
 /// Page backdrop: original deep-sea slate gradient + two soft glows,
 /// optionally replaced by a user-uploaded background image.
-class OcBackdrop extends ConsumerWidget {
+class OcBackdrop extends StatelessWidget {
   const OcBackdrop({super.key, required this.child});
 
   final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const _OcBackdropBackground(),
+        child,
+      ],
+    );
+  }
+}
+
+class _OcBackdropBackground extends ConsumerWidget {
+  const _OcBackdropBackground();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final background = ref.watch(appearanceProvider.select((s) => s.backgroundBytes));
     final backgroundBlur = ref.watch(appearanceProvider.select((s) => s.backgroundBlur));
     final backgroundBlurSigma = ref.watch(appearanceProvider.select((s) => s.backgroundBlurSigma));
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [OcColors.bgTop, OcColors.bgBottom],
-            ),
-          ),
-        ),
-        if (background == null) ...[
-          Positioned(
-            top: -150,
-            right: -110,
-            child: IgnorePointer(
-              child: Container(
-                width: 380,
-                height: 380,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(colors: [OcColors.glowPrimary, Color(0x0051679D)]),
-                ),
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [OcColors.bgTop, OcColors.bgBottom],
               ),
             ),
           ),
-          Positioned(
-            bottom: -170,
-            left: -130,
-            child: IgnorePointer(
-              child: Container(
-                width: 420,
-                height: 420,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(colors: [OcColors.glowSecondary, Color(0x00514765)]),
-                ),
-              ),
-            ),
-          ),
-        ] else ...[
-          Positioned.fill(
-            child: IgnorePointer(
-              child: _BackgroundImage(
-                bytes: background,
-                blur: backgroundBlur,
-                sigma: backgroundBlurSigma,
-              ),
-            ),
-          ),
-          Positioned.fill(
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: backgroundBlur
-                        ? [
-                            Colors.black.withValues(alpha: 0.30),
-                            Colors.black.withValues(alpha: 0.42),
-                            Colors.black.withValues(alpha: 0.56),
-                          ]
-                        : [
-                            Colors.black.withValues(alpha: 0.48),
-                            Colors.black.withValues(alpha: 0.60),
-                            Colors.black.withValues(alpha: 0.72),
-                          ],
+          if (background == null) ...[
+            Positioned(
+              top: -150,
+              right: -110,
+              child: IgnorePointer(
+                child: Container(
+                  width: 380,
+                  height: 380,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(colors: [OcColors.glowPrimary, Color(0x0051679D)]),
                   ),
                 ),
               ),
             ),
-          ),
+            Positioned(
+              bottom: -170,
+              left: -130,
+              child: IgnorePointer(
+                child: Container(
+                  width: 420,
+                  height: 420,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(colors: [OcColors.glowSecondary, Color(0x00514765)]),
+                  ),
+                ),
+              ),
+            ),
+          ] else ...[
+            Positioned.fill(
+              child: IgnorePointer(
+                child: _BackgroundImage(
+                  bytes: background,
+                  blur: backgroundBlur,
+                  sigma: backgroundBlurSigma,
+                ),
+              ),
+            ),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: backgroundBlur
+                          ? [
+                              Colors.black.withValues(alpha: 0.30),
+                              Colors.black.withValues(alpha: 0.42),
+                              Colors.black.withValues(alpha: 0.56),
+                            ]
+                          : [
+                              Colors.black.withValues(alpha: 0.48),
+                              Colors.black.withValues(alpha: 0.60),
+                              Colors.black.withValues(alpha: 0.72),
+                            ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
-        child,
-      ],
+      ),
     );
   }
 }

@@ -5,7 +5,18 @@ import 'package:flutter/services.dart';
 
 const _diagChannel = MethodChannel('oc_pocket/runtime');
 
-final ValueNotifier<List<String>> appLogs = ValueNotifier<List<String>>([]);
+class _LogNotifier extends ValueNotifier<List<String>> {
+  _LogNotifier() : super(<String>[]);
+
+  void add(String line) {
+    final lines = value;
+    lines.add(line);
+    if (lines.length > 600) lines.removeRange(0, lines.length - 600);
+    notifyListeners();
+  }
+}
+
+final ValueNotifier<List<String>> appLogs = _LogNotifier();
 bool _channelOk = true;
 
 String _clock() {
@@ -16,9 +27,7 @@ String _clock() {
 
 void ocLog(String tag, Object? message) {
   final line = '${_clock()} [$tag] $message';
-  final next = [...appLogs.value, line];
-  if (next.length > 600) next.removeRange(0, next.length - 600);
-  appLogs.value = next;
+  (appLogs as _LogNotifier).add(line);
   if (_channelOk) {
     unawaited(_forwardToAndroid(line));
   }

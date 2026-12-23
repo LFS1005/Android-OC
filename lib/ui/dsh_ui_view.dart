@@ -27,34 +27,47 @@ class RichMarkdown extends StatelessWidget {
 
   static final _fence = RegExp(r'```[ \t]*(?:dsh-ui|dshui)[ \t]*\r?\n([\s\S]*?)(?:```|$)');
 
-  static GptMarkdownStyleSheet get _sheet => GptMarkdownStyleSheet(
-    inlineCode: InlineCodeStyle(
-      fontFamily: 'JetBrainsMono',
-      color: OcColors.text,
-      backgroundColor: Color(0x26FFFFFF),
-      borderColor: Color(0x33FFFFFF),
-      borderWidth: 0.8,
-      borderRadius: Radius.circular(5),
-      padding: EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-    ),
-    codeBlock: CodeBlockStyle(
-      fontFamily: 'JetBrainsMono',
-      textColor: OcColors.text,
-      backgroundColor: OcColors.code,
-      borderColor: Color(0x1FFFFFFF),
-      borderWidth: 0.8,
-      borderRadius: Radius.circular(10),
-      padding: EdgeInsets.fromLTRB(12, 10, 12, 12),
-      headerPadding: EdgeInsets.fromLTRB(8, 6, 6, 0),
-      languageStyle: TextStyle(color: OcColors.faint, fontSize: 11),
-      showLanguageLabel: true,
-      showCopyButton: true,
-      copyLabel: trg('复制', 'Copy'),
-      copiedLabel: trg('已复制', 'Copied'),
-    ),
-    link: LinkStyle(color: OcColors.accent),
-    hr: const HrStyle(color: OcColors.rule),
-  );
+  static String? _sheetLanguage;
+  static Color? _sheetAccent;
+  static GptMarkdownStyleSheet? _sheetValue;
+
+  static GptMarkdownStyleSheet get _sheet {
+    final accent = OcColors.accent;
+    if (_sheetValue != null && _sheetLanguage == currentLanguageCode && _sheetAccent == accent) {
+      return _sheetValue!;
+    }
+    _sheetLanguage = currentLanguageCode;
+    _sheetAccent = accent;
+    _sheetValue = GptMarkdownStyleSheet(
+      inlineCode: InlineCodeStyle(
+        fontFamily: 'JetBrainsMono',
+        color: OcColors.text,
+        backgroundColor: Color(0x26FFFFFF),
+        borderColor: Color(0x33FFFFFF),
+        borderWidth: 0.8,
+        borderRadius: Radius.circular(5),
+        padding: EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      ),
+      codeBlock: CodeBlockStyle(
+        fontFamily: 'JetBrainsMono',
+        textColor: OcColors.text,
+        backgroundColor: OcColors.code,
+        borderColor: Color(0x1FFFFFFF),
+        borderWidth: 0.8,
+        borderRadius: Radius.circular(10),
+        padding: EdgeInsets.fromLTRB(12, 10, 12, 12),
+        headerPadding: EdgeInsets.fromLTRB(8, 6, 6, 0),
+        languageStyle: TextStyle(color: OcColors.faint, fontSize: 11),
+        showLanguageLabel: true,
+        showCopyButton: true,
+        copyLabel: trg('复制', 'Copy'),
+        copiedLabel: trg('已复制', 'Copied'),
+      ),
+      link: LinkStyle(color: accent),
+      hr: const HrStyle(color: OcColors.rule),
+    );
+    return _sheetValue!;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,6 +76,7 @@ class RichMarkdown extends StatelessWidget {
       final card = _tryCard(trimmed);
       if (card != null) return card;
     }
+    if (!text.contains('```')) return _markdown(text);
     final matches = _fence.allMatches(text).toList();
     if (matches.isEmpty) return _markdown(text);
     final widgets = <Widget>[];
@@ -119,20 +133,42 @@ class RichMarkdown extends StatelessWidget {
       );
 }
 
-class DshUiCard extends StatelessWidget {
+class DshUiCard extends StatefulWidget {
   const DshUiCard({super.key, required this.source});
 
   final String source;
 
   @override
+  State<DshUiCard> createState() => _DshUiCardState();
+}
+
+class _DshUiCardState extends State<DshUiCard> {
+  String? _builtSource;
+  String? _builtStamp;
+  Widget? _built;
+
+  @override
   Widget build(BuildContext context) {
+    final language = AppLocaleScope.of(context);
+    final stamp = '$language|${OcColors.accent.toARGB32()}';
+    if (_built == null || _builtSource != widget.source || _builtStamp != stamp) {
+      _builtSource = widget.source;
+      _builtStamp = stamp;
+      _built = _buildCard(widget.source);
+    }
+    return _built!;
+  }
+
+  Widget _buildCard(String source) {
     dynamic decoded;
     try {
       decoded = jsonDecode(source);
     } catch (_) {
       return _fallback(trg('视图数据无法解析', 'Unable to parse view data'), source);
     }
-    if (decoded is! Map) return _fallback(trg('视图格式有误', 'Invalid view format'), source);
+    if (decoded is! Map) {
+      return _fallback(trg('视图格式有误', 'Invalid view format'), source);
+    }
     final node = decoded.cast<String, dynamic>();
     final title = node['title']?.toString();
     final children = node['children'];
