@@ -1,11 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../runtime/backup_bridge.dart';
 import '../runtime/local_runtime.dart';
-import '../runtime/rootfs_backup.dart';
 import 'server_state.dart';
 
 class BackupProgress {
@@ -44,18 +43,24 @@ class BackupController extends Notifier<BackupProgress> {
   }
 
   void _onEvent(Map<String, dynamic> event) {
-    if (state.stage != 'restore') return;
     final stage = event['stage']?.toString();
-    if (stage == 'preparing') {
-      state = state.copyWith(done: 0, total: 0);
-    } else if (stage == 'extract') {
+    if (state.stage == 'restore') {
+      if (stage == 'preparing') {
+        state = state.copyWith(done: 0, total: 0);
+      } else if (stage == 'extract') {
+        state = state.copyWith(
+          done: (event['done'] as num?)?.toInt() ?? 0,
+          total: (event['total'] as num?)?.toInt() ?? 0,
+        );
+      } else if (stage == 'swap') {
+        final total = (event['total'] as num?)?.toInt() ?? state.total;
+        state = state.copyWith(done: total, total: total);
+      }
+    } else if (state.stage == 'backup' && stage == 'backup') {
       state = state.copyWith(
         done: (event['done'] as num?)?.toInt() ?? 0,
         total: (event['total'] as num?)?.toInt() ?? 0,
       );
-    } else if (stage == 'swap') {
-      final total = (event['total'] as num?)?.toInt() ?? state.total;
-      state = state.copyWith(done: total, total: total);
     }
   }
 
@@ -69,7 +74,40 @@ class BackupController extends Notifier<BackupProgress> {
     }
   }
 
-  Future<String?> backup() async {
+  void _checkBackupStatus(Map<String, dynamic> status) {
+    if (status['rootfsReady'] != true) {
+      throw const BackupException('not_ready');
+    }
+    final phase = status['phase']?.toString() ?? '';
+    if (phase == 'extracting' ||
+        phase == 'starting' ||
+        (status['alive'] == true && phase != 'ready')) {
+      throw const BackupException('runtime_busy');
+    }
+  }
+
+  Future<BackupTarget?> pickSaveTarget() async {
+    Map<String, dynamic> status;
+    try {
+      status = await LocalRuntimeBridge().status();
+    } catch (e) {
+      throw BackupException('status_failed', '$e');
+    }
+    _checkBackupStatus(status);
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final name =
+        'oc-pocket-linux-${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}${two(now.second)}.img';
+    try {
+      return await BackupBridge.pickSaveTarget(name);
+    } on PlatformException catch (e) {
+      throw BackupException(e.code, e.message);
+    } on MissingPluginException {
+      throw const BackupException('unavailable');
+    }
+  }
+
+  Future<String?> backup(BackupTarget target) async {
     if (state.busy) return null;
     final bridge = LocalRuntimeBridge();
     Map<String, dynamic> status;
@@ -78,57 +116,22 @@ class BackupController extends Notifier<BackupProgress> {
     } catch (e) {
       throw BackupException('status_failed', '$e');
     }
-    if (status['rootfsReady'] != true) {
-      throw const BackupException('not_ready');
-    }
+    _checkBackupStatus(status);
     final nativePhase = status['phase']?.toString() ?? '';
-    if (nativePhase == 'extracting' ||
-        nativePhase == 'starting' ||
-        (status['alive'] == true && nativePhase != 'ready')) {
-      throw const BackupException('runtime_busy');
-    }
     final appLocal = ref.read(serverProvider).mode == ServerMode.local;
     final wasRunning = nativePhase == 'ready';
-    state = const BackupProgress(stage: 'backup', total: 1);
-    File? temp;
     var restarted = false;
+    state = const BackupProgress(stage: 'backup');
     try {
       if (wasRunning) await _stopRuntime(bridge, appLocal);
-      final paths = await BackupBridge.paths();
-      final filesDir = paths['filesDir'];
-      final cacheDir = paths['cacheDir'];
-      if (filesDir == null || cacheDir == null) throw const BackupException('paths_failed');
-      final root = Directory('$filesDir/runtime/rootfs');
-      if (!root.existsSync()) throw const BackupException('not_ready');
-      var runtimeVersion = 'oc-pocket-rootfs-v1';
-      try {
-        final marker = File('${root.path}/.oc_pocket_rootfs');
-        if (marker.existsSync()) {
-          final value = marker.readAsStringSync().trim();
-          if (value.isNotEmpty) runtimeVersion = value;
-        }
-      } catch (_) {}
-      try {
-        temp = await RootfsBackup(root).create(
-          cache: Directory(cacheDir),
-          runtimeVersion: runtimeVersion,
-          opencodeVersion: ref.read(serverProvider).version,
-          onProgress: (done, total) {
-            if (state.stage == 'backup') state = state.copyWith(done: done, total: total);
-          },
-        );
-      } on FileSystemException catch (e) {
-        throw BackupException('backup_failed', e.message);
-      }
+      if (state.stage != 'backup') state = const BackupProgress(stage: 'backup');
+      await bridge.backupRootfsUri(target.uri, opencodeVersion: ref.read(serverProvider).version ?? '');
+      state = const BackupProgress();
       if (wasRunning) {
         restarted = true;
         unawaited(_startLocal(bridge, appLocal));
       }
-      if (!temp.existsSync()) throw const BackupException('backup_failed');
-      state = const BackupProgress(stage: 'saving');
-      final savedName = await BackupBridge.exportImage(temp.path, temp.uri.pathSegments.last);
-      state = const BackupProgress();
-      return savedName;
+      return target.name;
     } on PlatformException catch (e) {
       if (wasRunning && !restarted) unawaited(_startLocal(bridge, appLocal));
       state = const BackupProgress();
@@ -146,9 +149,6 @@ class BackupController extends Notifier<BackupProgress> {
       state = const BackupProgress();
       throw BackupException('backup_failed', '$e');
     } finally {
-      try {
-        await temp?.delete();
-      } catch (_) {}
       if (state.busy) state = const BackupProgress();
     }
   }

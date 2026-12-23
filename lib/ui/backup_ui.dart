@@ -81,7 +81,13 @@ Future<void> runBackupFlow(BuildContext context, WidgetRef ref) async {
   );
   if (!ok || !context.mounted) return;
   try {
-    final name = await ref.read(backupProvider.notifier).backup();
+    final target = await ref.read(backupProvider.notifier).pickSaveTarget();
+    if (!context.mounted) return;
+    if (target == null) {
+      _notice(context, context.tr('备份已取消'));
+      return;
+    }
+    final name = await ref.read(backupProvider.notifier).backup(target);
     if (!context.mounted) return;
     if (name == null) {
       _notice(context, context.tr('备份已取消'));

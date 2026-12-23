@@ -8,9 +8,12 @@ import android.provider.OpenableColumns
 import android.util.Log
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.archivers.tar.TarConstants
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.json.JSONObject
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.FilterInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -19,7 +22,9 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Paths
+import java.nio.file.attribute.PosixFileAttributes
 import java.nio.file.attribute.PosixFilePermission
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -41,6 +46,7 @@ class LocalRuntime(
 
     @Volatile private var phase: String = "idle"
     @Volatile private var restoring = false
+    @Volatile private var backingUp = false
     @Volatile private var message: String = ""
     @Volatile private var error: String? = null
     @Volatile private var process: Process? = null
@@ -71,6 +77,7 @@ class LocalRuntime(
         "error" to (error ?: ""),
         "alive" to (process?.isAlive ?: false),
         "restoring" to restoring,
+        "backingUp" to backingUp,
         "rootfsReady" to (File(rootfsDir, ".oc_pocket_rootfs").exists() && File(rootfsDir, "usr/local/bin/opencode").exists()),
     )
 
@@ -111,8 +118,8 @@ class LocalRuntime(
     }
 
     fun start() {
-        if (restoring) {
-            log("start() ignored, restore in progress")
+        if (restoring || backingUp) {
+            log("start() ignored, maintenance in progress")
             return
         }
         if (phase == "extracting" || phase == "starting" || phase == "ready") {
@@ -192,8 +199,162 @@ class LocalRuntime(
         }
     }
 
+    fun backupRootfsUri(uri: Uri, opencodeVersion: String, done: (String?) -> Unit) {
+        if (restoring || backingUp) {
+            done("busy")
+            return
+        }
+        if ((process?.isAlive ?: false) || phase == "extracting" || phase == "starting" || phase == "ready") {
+            done("runtime_busy")
+            return
+        }
+        val marker = File(rootfsDir, ".oc_pocket_rootfs")
+        if (!marker.exists() || !File(rootfsDir, "usr/local/bin/opencode").exists()) {
+            done("not_ready")
+            return
+        }
+        backingUp = true
+        emitBackup(mapOf("stage" to "backup", "done" to 0, "total" to 1))
+        worker.execute {
+            try {
+                val runtimeVersion = try {
+                    marker.readText().trim().ifEmpty { "oc-pocket-rootfs-v1" }
+                } catch (_: Throwable) {
+                    "oc-pocket-rootfs-v1"
+                }
+                val meta = JSONObject()
+                    .put("format", "oc-pocket-rootfs")
+                    .put("version", 1)
+                    .put("runtimeVersion", runtimeVersion)
+                    .apply {
+                        if (opencodeVersion.isNotBlank()) put("opencodeVersion", opencodeVersion)
+                        put("createdAt", System.currentTimeMillis())
+                    }
+                    .toString()
+                    .toByteArray(Charsets.UTF_8)
+                val entries = ArrayList<BackupEntry>()
+                collectBackupEntries(rootfsDir, "", entries)
+                val total = entries.size + 1
+                val raw = context.contentResolver.openOutputStream(uri, "wt") ?: error("open_failed")
+                BufferedOutputStream(raw, 1 shl 20).use { output ->
+                    TarArchiveOutputStream(output).use { tar ->
+                        tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+                        tar.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
+                        tar.setAddPaxHeadersForNonAsciiNames(true)
+                        val created = System.currentTimeMillis()
+                        val metaEntry = TarArchiveEntry(".oc-pocket-backup.json", TarConstants.LF_NORMAL)
+                        metaEntry.setMode(0x1A4)
+                        metaEntry.setSize(meta.size.toLong())
+                        metaEntry.setModTime(Date(created))
+                        tar.putArchiveEntry(metaEntry)
+                        tar.write(meta)
+                        tar.closeArchiveEntry()
+                        var written = 1
+                        emitBackup(mapOf("stage" to "backup", "done" to written, "total" to total))
+                        for (item in entries) {
+                            val entry = when (item.kind) {
+                                '5' -> TarArchiveEntry(item.name, TarConstants.LF_DIR)
+                                '2' -> TarArchiveEntry(item.name, TarConstants.LF_SYMLINK)
+                                else -> TarArchiveEntry(item.name, TarConstants.LF_NORMAL)
+                            }
+                            entry.setMode(item.mode)
+                            entry.setModTime(Date(item.modifiedSec * 1000L))
+                            if (item.kind == '2') entry.setLinkName(item.linkTarget ?: "")
+                            if (item.kind == '0') entry.setSize(item.size)
+                            tar.putArchiveEntry(entry)
+                            if (item.kind == '0') {
+                                item.file.inputStream().use { input -> input.copyTo(tar, 1 shl 18) }
+                            }
+                            tar.closeArchiveEntry()
+                            written++
+                            if (written % 64 == 0 || written == total) {
+                                emitBackup(mapOf("stage" to "backup", "done" to written, "total" to total))
+                            }
+                        }
+                        tar.finish()
+                    }
+                }
+                backingUp = false
+                log("backupRootfsUri: wrote $total entries to $uri")
+                done(null)
+            } catch (t: Throwable) {
+                log("backupRootfsUri failed: ${t.javaClass.name}: ${t.message}")
+                backingUp = false
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
+                val code = if (t.message == "open_failed") "open_failed" else "backup_failed"
+                emitBackup(mapOf("stage" to "failed", "done" to 0, "total" to 0))
+                done(code)
+            }
+        }
+    }
+
+    private fun collectBackupEntries(dir: File, prefix: String, out: MutableList<BackupEntry>) {
+        val children = dir.listFiles() ?: return
+        children.sortBy { it.name }
+        for (child in children) {
+            val rel = if (prefix.isEmpty()) child.name else "$prefix/${child.name}"
+            val attrs = try {
+                Files.readAttributes(child.toPath(), PosixFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+            } catch (_: Throwable) {
+                continue
+            }
+            val modifiedSec = try {
+                attrs.lastModifiedTime().toMillis() / 1000L
+            } catch (_: Throwable) {
+                0L
+            }
+            val isLink = Files.isSymbolicLink(child.toPath())
+            when {
+                isLink -> {
+                    val target = try {
+                        Files.readSymbolicLink(child.toPath()).toString()
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (target != null) {
+                        out.add(BackupEntry(child, rel, '2', 0x1FF, 0L, modifiedSec, target))
+                    }
+                }
+                attrs.isDirectory -> {
+                    out.add(BackupEntry(child, "$rel/", '5', permissionsToMode(attrs.permissions()), 0L, modifiedSec, null))
+                    collectBackupEntries(child, rel, out)
+                }
+                attrs.isRegularFile -> {
+                    out.add(BackupEntry(child, rel, '0', permissionsToMode(attrs.permissions()), attrs.size(), modifiedSec, null))
+                }
+            }
+        }
+    }
+
+    private fun permissionsToMode(perms: Set<PosixFilePermission>): Int {
+        var mode = 0
+        if (PosixFilePermission.OWNER_READ in perms) mode = mode or 0x100
+        if (PosixFilePermission.OWNER_WRITE in perms) mode = mode or 0x080
+        if (PosixFilePermission.OWNER_EXECUTE in perms) mode = mode or 0x040
+        if (PosixFilePermission.GROUP_READ in perms) mode = mode or 0x020
+        if (PosixFilePermission.GROUP_WRITE in perms) mode = mode or 0x010
+        if (PosixFilePermission.GROUP_EXECUTE in perms) mode = mode or 0x008
+        if (PosixFilePermission.OTHERS_READ in perms) mode = mode or 0x004
+        if (PosixFilePermission.OTHERS_WRITE in perms) mode = mode or 0x002
+        if (PosixFilePermission.OTHERS_EXECUTE in perms) mode = mode or 0x001
+        return mode
+    }
+
+    private data class BackupEntry(
+        val file: File,
+        val name: String,
+        val kind: Char,
+        val mode: Int,
+        val size: Long,
+        val modifiedSec: Long,
+        val linkTarget: String?,
+    )
+
     fun restoreRootfsUri(uri: Uri, done: (String?) -> Unit) {
-        if (restoring) {
+        if (restoring || backingUp) {
             done("busy")
             return
         }

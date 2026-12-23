@@ -35,7 +35,7 @@ class MainActivity : FlutterActivity() {
         }
         val rt = LocalRuntime(applicationContext, emit, emitTerminal, emitBackup)
         runtime = rt
-        backup = BackupChannel(this, flutterEngine.dartExecutor.binaryMessenger, filesDir, cacheDir)
+        backup = BackupChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         feel = FeelChannel(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
         access = AccessChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         pty = LocalPty(applicationContext) { event ->
@@ -131,6 +131,20 @@ class MainActivity : FlutterActivity() {
                             result.error("invalid", "Backup image URI is missing", null)
                         } else {
                             rt.restoreRootfsUri(Uri.parse(uri)) { code ->
+                                mainHandler.post {
+                                    if (code == null) result.success(null)
+                                    else result.error(code, code, null)
+                                }
+                            }
+                        }
+                    }
+                    "backupRootfs" -> {
+                        val uri = call.argument<String>("uri") ?: ""
+                        val version = call.argument<String>("opencodeVersion") ?: ""
+                        if (uri.isEmpty()) {
+                            result.error("invalid", "Backup image URI is missing", null)
+                        } else {
+                            rt.backupRootfsUri(Uri.parse(uri), version) { code ->
                                 mainHandler.post {
                                     if (code == null) result.success(null)
                                     else result.error(code, code, null)
