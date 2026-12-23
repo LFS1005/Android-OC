@@ -11,14 +11,16 @@ export 'feel_patterns.dart' show Haptic, Beat;
 
 @immutable
 class FeelPrefs {
-  const FeelPrefs({this.haptics = true, this.streamHaptics = true});
+  const FeelPrefs({this.haptics = true, this.streamHaptics = true, this.strength = 1});
 
   final bool haptics;
   final bool streamHaptics;
+  final double strength;
 
-  FeelPrefs copyWith({bool? haptics, bool? streamHaptics}) => FeelPrefs(
+  FeelPrefs copyWith({bool? haptics, bool? streamHaptics, double? strength}) => FeelPrefs(
         haptics: haptics ?? this.haptics,
         streamHaptics: streamHaptics ?? this.streamHaptics,
+        strength: (strength ?? this.strength).clamp(0.0, 1.0).toDouble(),
       );
 }
 
@@ -117,6 +119,7 @@ ValueChanged<bool>? feelToggle(ValueChanged<bool>? onChanged) => onChanged == nu
 abstract final class Feel {
   static const _hapticsKey = 'feel.haptics';
   static const _streamKey = 'feel.stream_haptics';
+  static const _strengthKey = 'feel.strength';
 
   static const streamGap = Duration(milliseconds: 90);
   static const breakGap = Duration(milliseconds: 45);
@@ -138,9 +141,11 @@ abstract final class Feel {
     _lifecycle ??= AppLifecycleListener(onHide: _stopPending, onPause: _stopPending);
     try {
       final stored = await SharedPreferences.getInstance();
+      final rawStrength = stored.get(_strengthKey);
       prefs.value = FeelPrefs(
         haptics: stored.getBool(_hapticsKey) ?? true,
         streamHaptics: stored.getBool(_streamKey) ?? true,
+        strength: rawStrength is num ? rawStrength.toDouble().clamp(0.0, 1.0).toDouble() : 1,
       );
     } catch (_) {}
     try {
@@ -151,6 +156,7 @@ abstract final class Feel {
         await _channel.invokeMethod<void>('patterns', {
           for (final h in Haptic.values) h.name: [for (final b in h.beats) b.wire],
         });
+        await _channel.invokeMethod<void>('strength', prefs.value.strength);
       }
     } on MissingPluginException {
       _nativeHaptics = false;
@@ -160,12 +166,27 @@ abstract final class Feel {
   }
 
   static Future<void> set(FeelPrefs value) async {
-    if (!value.haptics) _cancelTimedBeats();
-    prefs.value = value;
+    final next = value.copyWith();
+    if (!next.haptics) _cancelTimedBeats();
+    prefs.value = next;
+    unawaited(_pushStrength(next.strength));
     try {
       final stored = await SharedPreferences.getInstance();
-      await stored.setBool(_hapticsKey, value.haptics);
-      await stored.setBool(_streamKey, value.streamHaptics);
+      await stored.setBool(_hapticsKey, next.haptics);
+      await stored.setBool(_streamKey, next.streamHaptics);
+      await stored.setDouble(_strengthKey, next.strength);
+    } catch (_) {}
+  }
+
+  static void previewStrength(double strength) {
+    prefs.value = prefs.value.copyWith(strength: strength);
+    unawaited(_pushStrength(prefs.value.strength));
+  }
+
+  static Future<void> _pushStrength(double strength) async {
+    if (!_nativeHaptics) return;
+    try {
+      await _channel.invokeMethod<void>('strength', strength);
     } catch (_) {}
   }
 
@@ -235,10 +256,14 @@ abstract final class Feel {
 
   static void haptic(Haptic kind) {
     _asked++;
-    if (!prefs.value.haptics || !_inFront) return;
+    final settings = prefs.value;
+    if (!settings.haptics || !_inFront || settings.strength <= 0) return;
     if (kind.isFine && !_fineMotor.value) return;
     if (_nativeHaptics) {
-      unawaited(_channel.invokeMethod<void>('haptic', kind.name).catchError((Object _) {}));
+      unawaited(_channel.invokeMethod<void>('haptic', {
+        'name': kind.name,
+        'strength': settings.strength,
+      }).catchError((Object _) {}));
       return;
     }
     final taps = [
@@ -260,7 +285,7 @@ abstract final class Feel {
     }
   }
 
-  static void _flutterBeat(Beat beat) => unawaited(switch (beat.intensity) {
+  static void _flutterBeat(Beat beat) => unawaited(switch (beat.intensity * prefs.value.strength) {
         < .42 => HapticFeedback.selectionClick(),
         < .62 => HapticFeedback.lightImpact(),
         < .85 => HapticFeedback.mediumImpact(),

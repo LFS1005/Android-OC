@@ -87,13 +87,13 @@ enum Haptic {
   // ── A reply coming in (under 回复输出时轻震) ──
 
   /// Words: the faintest round tick.
-  stream([Beat(0, .26, .35)]),
+  stream([Beat(0, .08, .35)]),
 
   /// A new paragraph, list item or heading: a little firmer, so the shape of the answer is felt.
-  streamBreak([Beat(0, .42, .50)]),
+  streamBreak([Beat(0, .10, .50)]),
 
   /// Inside a code block: fainter and crisp, like keys.
-  streamCode([Beat(0, .22, .90)]),
+  streamCode([Beat(0, .06, .90)]),
 
   /// A tool starts: one crisp click.
   toolStart([Beat(0, .45, .85)]),

@@ -37,6 +37,7 @@ class FeelChannel(messenger: BinaryMessenger, context: Context) : MethodChannel.
     private val later = Handler(Looper.getMainLooper())
     private var lastHaptic: String? = null
     private var lastHapticUntil = 0L
+    private var strength = 1f
 
     private data class Beat(val at: Int, val intensity: Float, val sharpness: Float, val swell: Int)
     private class Step(val at: Int, val effect: VibrationEffect, val length: Int = 0)
@@ -59,7 +60,14 @@ class FeelChannel(messenger: BinaryMessenger, context: Context) : MethodChannel.
                 result.success(null)
             }
             "haptic" -> {
-                (call.arguments as? String)?.let(::vibrate)
+                val map = call.arguments as? Map<*, *>
+                val name = (call.arguments as? String) ?: (map?.get("name") as? String)
+                (map?.get("strength") as? Number)?.let { updateStrength(it.toFloat()) }
+                if (name != null && strength > 0f) vibrate(name)
+                result.success(null)
+            }
+            "strength" -> {
+                (call.arguments as? Number)?.let { updateStrength(it.toFloat()) }
                 result.success(null)
             }
             "load", "play", "stop" -> result.success(null)
@@ -85,9 +93,17 @@ class FeelChannel(messenger: BinaryMessenger, context: Context) : MethodChannel.
         }
     }
 
+    private fun updateStrength(value: Float) {
+        val next = value.coerceIn(0f, 1f)
+        if (next != strength) {
+            strength = next
+            plans.clear()
+        }
+    }
+
     private fun vibrate(name: String) {
         val v = vibrator ?: return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (strength <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val steps = plans.getOrPut(name) { plan(v, patterns[name] ?: return) ?: return }
         later.removeCallbacksAndMessages(null)
         val start = SystemClock.uptimeMillis()
@@ -127,8 +143,12 @@ class FeelChannel(messenger: BinaryMessenger, context: Context) : MethodChannel.
     }
 
     private fun plan(v: Vibrator, beats: List<Beat>): List<Step>? {
-        if (beats.isEmpty()) return null
-        when (motor(v)) {
+        if (beats.isEmpty() || strength <= 0f) return null
+        val kind = motor(v)
+        if (kind == Motor.TUNED && strength < 0.999f && v.hasAmplitudeControl()) {
+            return listOf(Step(0, waveform(beats)))
+        }
+        when (kind) {
             Motor.COMPOSED -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 composed(v, beats)?.let { return listOf(Step(0, it)) }
             }
@@ -151,9 +171,10 @@ class FeelChannel(messenger: BinaryMessenger, context: Context) : MethodChannel.
                 val length = minOf(beat.swell, end - beat.at)
                 if (length > 0) steps.add(Step(beat.at, waveform(listOf(beat.copy(at = 0, swell = length))), length))
             } else {
+                val scaled = beat.intensity * strength
                 val id = when {
-                    beat.intensity < 0.55f -> VibrationEffect.EFFECT_TICK
-                    beat.intensity < 0.8f -> VibrationEffect.EFFECT_CLICK
+                    scaled < 0.55f -> VibrationEffect.EFFECT_TICK
+                    scaled < 0.8f -> VibrationEffect.EFFECT_CLICK
                     else -> VibrationEffect.EFFECT_HEAVY_CLICK
                 }
                 steps.add(Step(beat.at, VibrationEffect.createPredefined(id)))
@@ -196,8 +217,8 @@ class FeelChannel(messenger: BinaryMessenger, context: Context) : MethodChannel.
                 light -> tick
                 else -> click
             }
-            val scale = if (light) (beat.intensity * 1.8f).coerceIn(0.2f, 1f) else beat.intensity.coerceIn(0.2f, 1f)
-            return id to scale
+            val base = if (light) beat.intensity * 1.8f else beat.intensity
+            return id to (base.coerceIn(0f, 1f) * strength).coerceIn(0.01f, 1f)
         }
         val composition = VibrationEffect.startComposition()
         var cursor = 0
@@ -209,7 +230,7 @@ class FeelChannel(messenger: BinaryMessenger, context: Context) : MethodChannel.
                 val from = max(beat.at, beat.at + beat.swell - kit.length(rise))
                 val next = beats.getOrNull(index + 1)
                 if (next != null && max(cursor, from) + kit.length(rise) > next.at) continue
-                Triple(rise, beat.intensity.coerceIn(0.1f, 1f), from)
+                Triple(rise, (beat.intensity.coerceIn(0f, 1f) * strength).coerceIn(0.01f, 1f), from)
             } else {
                 val (id, scale) = tap(beat)
                 Triple(id, scale, beat.at)
@@ -244,13 +265,15 @@ class FeelChannel(messenger: BinaryMessenger, context: Context) : MethodChannel.
         return VibrationEffect.createWaveform(timings.toLongArray(), amplitudes.toIntArray(), -1)
     }
 
-    private fun amplitude(intensity: Float) =
-        (intensity.coerceIn(0f, 1f) * 255).roundToInt().coerceIn(1, 255)
+    private fun amplitude(intensity: Float): Int {
+        if (intensity <= 0f || strength <= 0f) return 0
+        return (intensity.coerceIn(0f, 1f) * strength * 255).roundToInt().coerceIn(1, 255)
+    }
 
     private fun predefined(beats: List<Beat>): VibrationEffect? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
         val taps = beats.filter { it.swell == 0 }
-        val strongest = taps.maxOfOrNull { it.intensity } ?: return null
+        val strongest = taps.maxOfOrNull { it.intensity * strength } ?: return null
         val id = when {
             taps.size > 1 -> VibrationEffect.EFFECT_DOUBLE_CLICK
             strongest >= 0.75f -> VibrationEffect.EFFECT_HEAVY_CLICK

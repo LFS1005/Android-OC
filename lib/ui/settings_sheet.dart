@@ -396,6 +396,16 @@ class _AppearanceCard extends ConsumerWidget {
                     if (v) Feel.tick();
                   },
                 ),
+                const SizedBox(height: 2),
+                _glassSlider(
+                  context.tr('振动强度'),
+                  prefs.strength,
+                  (v) {
+                    Feel.previewStrength(v);
+                    Feel.detent();
+                  },
+                  (v) => Feel.set(Feel.prefs.value.copyWith(strength: v)),
+                ),
               ],
             ),
           ),

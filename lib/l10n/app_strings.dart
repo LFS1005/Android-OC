@@ -332,6 +332,7 @@ final Map<String, String> _en = {
   '点击、长按、切换时的震动': 'Vibration on tap, long-press, and toggles',
   '回复输出时轻震': 'Subtle haptics for responses',
   '流式文字与工具调用的细腻节拍': 'Fine pulse for streamed text and tool calls',
+  '振动强度': 'Vibration strength',
   '自定义主题色': 'Custom accent color',
   '(已截断)': '(truncated)',
   '例如：我的中转站': 'e.g. My relay',
