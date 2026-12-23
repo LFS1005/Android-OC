@@ -623,7 +623,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         : ratio >= 0.72
             ? OcColors.amber
             : OcColors.accent;
-    return CustomPaint(
+    final capsule = CustomPaint(
       foregroundPainter: ctx > 0 ? _CapsuleRingPainter(progress: ratio, color: ringColor) : null,
       child: _glassSurface(
         radius: 999,
@@ -646,6 +646,25 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       const Icon(Icons.shield_outlined, size: 14, color: OcColors.muted),
                       const SizedBox(width: 5),
                       Text(agentLabel,
+                          style: const TextStyle(fontSize: 12.5, color: OcColors.text, fontWeight: FontWeight.w600)),
+                      const SizedBox(width: 1),
+                      const Icon(Icons.chevron_right_rounded, size: 15, color: OcColors.faint),
+                    ],
+                  ),
+                ),
+              ),
+              _capsuleDivider(),
+              InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: () => _pickPermissionMode(chat),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.security_rounded, size: 14, color: OcColors.muted),
+                      const SizedBox(width: 5),
+                      Text(_permissionModeLabel(chat.permissionMode),
                           style: const TextStyle(fontSize: 12.5, color: OcColors.text, fontWeight: FontWeight.w600)),
                       const SizedBox(width: 1),
                       const Icon(Icons.chevron_right_rounded, size: 15, color: OcColors.faint),
@@ -689,6 +708,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         ),
       ),
     );
+    return FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: capsule);
   }
 
   String _permissionModeLabel(ChatPermissionMode mode) => switch (mode) {
@@ -702,34 +722,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         ChatPermissionMode.ask => context.tr('工具需要授权时弹出确认'),
         ChatPermissionMode.autoAllow => context.tr('自动允许工具权限申请'),
       };
-
-  Widget _permissionModeCapsule(ChatState chat) {
-    final label = _permissionModeLabel(chat.permissionMode);
-    return _glassSurface(
-      radius: 999,
-      blur: 0,
-      shadow: false,
-      interactive: true,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: () => _pickPermissionMode(chat),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(9, 7, 6, 7),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.security_rounded, size: 14, color: OcColors.muted),
-              const SizedBox(width: 5),
-              Text(label,
-                  style: const TextStyle(fontSize: 12.5, color: OcColors.text, fontWeight: FontWeight.w600)),
-              const SizedBox(width: 1),
-              const Icon(Icons.chevron_right_rounded, size: 15, color: OcColors.faint),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   void _pickPermissionMode(ChatState chat) {
     Feel.tap();
@@ -902,7 +894,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       ctx: ctx,
                       speed: speed,
                     ),
-                    _permissionModeCapsule(chat),
                   ],
                 ),
               ),

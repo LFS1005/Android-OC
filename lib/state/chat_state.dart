@@ -103,6 +103,9 @@ class ChatController extends Notifier<ChatState> {
   int _deltaCount = 0;
   String? _directory;
   List<String>? _toolIds;
+  List<Map<String, dynamic>>? _baseSessionPermission;
+  bool _permissionDirty = false;
+  Future<void>? _permissionRestore;
   bool _initialized = false;
   bool _initializing = false;
   static const _fallbackToolIds = [
@@ -140,6 +143,9 @@ class ChatController extends Notifier<ChatState> {
     _initializing = false;
     _directory = null;
     _toolIds = null;
+    _baseSessionPermission = null;
+    _permissionDirty = false;
+    _permissionRestore = null;
     if (api == null) return const ChatState(loading: false);
     final hub = ref.watch(eventHubProvider);
     _hub = hub;
@@ -197,6 +203,12 @@ class ChatController extends Notifier<ChatState> {
       ocLog('chat', 'init ok session=$sessionId dir=$directory in ${DateTime.now().difference(started).inMilliseconds}ms: '
           'messages=${messages.length} perms=${permissions.length} questions=${questions.length} '
           'todos=${todos.length} commands=${commands.length} status=$status revert=${session.revertMessageID}');
+      final rules = session.permission;
+      if (_looksLikeChatOnlyRules(rules)) {
+        _permissionDirty = true;
+      } else if (!_permissionDirty) {
+        _baseSessionPermission = [for (final rule in rules) {...rule}];
+      }
       _initialized = true;
       state = state.copyWith(
         messages: messages,
@@ -213,6 +225,9 @@ class ChatController extends Notifier<ChatState> {
       );
       if (state.permissionMode == ChatPermissionMode.autoAllow) {
         _approvePending(permissions);
+      }
+      if (_permissionDirty && state.permissionMode != ChatPermissionMode.chatOnly) {
+        unawaited(_restorePermissionsAfterSwitch());
       }
     } catch (e, st) {
       if (!_alive(api, generation)) return;
@@ -665,8 +680,14 @@ class ChatController extends Notifier<ChatState> {
     );
     _hub?.ensureFresh();
     try {
+      final pendingRestore = _permissionRestore;
+      if (pendingRestore != null) await pendingRestore;
+      if (state.permissionMode != ChatPermissionMode.chatOnly && _permissionDirty) {
+        await _ensurePermissionRestored();
+      }
+      final chatOnly = state.permissionMode == ChatPermissionMode.chatOnly;
       Map<String, bool>? tools;
-      if (state.permissionMode == ChatPermissionMode.chatOnly) {
+      if (chatOnly) {
         final ids = await _resolveToolIds();
         tools = {for (final id in ids) id: false};
       }
@@ -680,6 +701,12 @@ class ChatController extends Notifier<ChatState> {
         tools: tools,
         directory: _directory,
       );
+      if (chatOnly) {
+        _permissionDirty = true;
+        if (state.permissionMode != ChatPermissionMode.chatOnly) {
+          unawaited(_restorePermissionsAfterSwitch());
+        }
+      }
       ocLog('chat', 'send accepted session=$sessionId messageID=$messageID');
       if (ref.mounted) state = state.copyWith(sending: false);
     } catch (e) {
@@ -863,10 +890,90 @@ class ChatController extends Notifier<ChatState> {
 
   void setPermissionMode(ChatPermissionMode mode) {
     if (state.permissionMode == mode) return;
+    final previous = state.permissionMode;
     state = state.copyWith(permissionMode: mode);
     if (mode == ChatPermissionMode.autoAllow) {
       _approvePending([...state.permissions]);
     }
+    if (previous == ChatPermissionMode.chatOnly && mode != ChatPermissionMode.chatOnly && _permissionDirty) {
+      unawaited(_restorePermissionsAfterSwitch());
+    }
+  }
+
+  bool _looksLikeChatOnlyRules(List<Map<String, dynamic>> rules) {
+    if (rules.length < 5) return false;
+    final known = {..._fallbackToolIds, ...?_toolIds};
+    var matched = 0;
+    for (final rule in rules) {
+      if (rule['pattern'] != '*' || rule['action'] != 'deny') return false;
+      final permission = rule['permission']?.toString() ?? '';
+      if (known.contains(permission) || permission == 'edit' || permission == 'read') matched++;
+    }
+    return matched >= 5;
+  }
+
+  Future<void> _restorePermissionsAfterSwitch() async {
+    try {
+      await _ensurePermissionRestored();
+    } catch (e) {
+      ocLog('chat', 'restore permissions failed session=$sessionId: $e');
+      if (ref.mounted) state = state.copyWith(error: '$e');
+    }
+  }
+
+  Future<void> _ensurePermissionRestored() {
+    if (!_permissionDirty) return Future<void>.value();
+    final pending = _permissionRestore;
+    if (pending != null) return pending;
+    final future = _restoreSessionPermission().whenComplete(() => _permissionRestore = null);
+    _permissionRestore = future;
+    return future;
+  }
+
+  Future<void> _restoreSessionPermission() async {
+    final api = _api;
+    if (api == null || !_permissionDirty) return;
+    final ids = <String>{..._fallbackToolIds, ...(await _resolveToolIds())};
+    final keys = <String>{'edit', 'read', 'bash'};
+    for (final id in ids) {
+      keys.add(switch (id) {
+        'write' || 'edit' || 'apply_patch' => 'edit',
+        'list_mcp_resources' || 'list_mcp_resource_templates' || 'read_mcp_resource' => 'read',
+        _ => id,
+      });
+    }
+    final rules = <Map<String, dynamic>>[
+      for (final key in keys) {'permission': key, 'pattern': '*', 'action': 'ask'},
+    ];
+    try {
+      final agents = await api.agents();
+      OcAgent? agent;
+      final wanted = state.agent?.isNotEmpty == true ? state.agent! : 'build';
+      for (final entry in agents) {
+        if (entry.name == wanted) {
+          agent = entry;
+          break;
+        }
+      }
+      if (agent == null) {
+        for (final entry in agents) {
+          if (entry.name == 'build') {
+            agent = entry;
+            break;
+          }
+        }
+      }
+      if (agent != null) rules.addAll(agent.permission);
+    } catch (e) {
+      ocLog('chat', 'restore permissions agent fetch failed session=$sessionId: $e');
+    }
+    final base = _baseSessionPermission;
+    if (base != null) rules.addAll(base);
+    if (!identical(api, _api) || !ref.mounted) return;
+    await api.setSessionPermission(sessionId, rules, directory: _directory);
+    if (!identical(api, _api)) return;
+    _permissionDirty = false;
+    ocLog('chat', 'restored session permissions session=$sessionId rules=${rules.length}');
   }
 
   Future<List<String>> _resolveToolIds() async {

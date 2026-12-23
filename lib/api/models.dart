@@ -34,6 +34,7 @@ class OcSession {
     this.revertPartID,
     this.cost,
     this.tokens,
+    this.permission = const [],
   });
 
   final String id;
@@ -50,6 +51,7 @@ class OcSession {
   final String? revertPartID;
   final double? cost;
   final Map<String, dynamic>? tokens;
+  final List<Map<String, dynamic>> permission;
 
   bool get reverted => revertMessageID != null && revertMessageID!.isNotEmpty;
 
@@ -85,6 +87,10 @@ class OcSession {
       revertPartID: revert?['partID']?.toString(),
       cost: (json['cost'] as num?)?.toDouble(),
       tokens: (json['tokens'] as Map?)?.cast<String, dynamic>(),
+      permission: ((json['permission'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => e.cast<String, dynamic>())
+          .toList(),
     );
   }
 
@@ -219,16 +225,26 @@ class OcProviderInfo {
 }
 
 class OcAgent {
-  const OcAgent({required this.name, required this.description, required this.mode});
+  const OcAgent({
+    required this.name,
+    required this.description,
+    required this.mode,
+    this.permission = const [],
+  });
 
   final String name;
   final String description;
   final String mode;
+  final List<Map<String, dynamic>> permission;
 
   factory OcAgent.fromJson(Map<String, dynamic> j) => OcAgent(
         name: j['name'] as String? ?? '',
         description: j['description'] as String? ?? '',
         mode: j['mode'] as String? ?? '',
+        permission: ((j['permission'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => e.cast<String, dynamic>())
+            .toList(),
       );
 }
 

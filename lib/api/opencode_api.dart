@@ -144,6 +144,10 @@ class OcApi {
 
   Future<void> deleteSession(String id) => _send('DELETE', '/session/$id');
 
+  Future<void> setSessionPermission(String sessionID, List<Map<String, dynamic>> permission,
+          {String? directory}) =>
+      _send('PATCH', '/session/$sessionID', directory: directory, body: {'permission': permission});
+
   Future<OcSession> renameSession(String id, String title) async {
     final raw = await _send('PATCH', '/session/$id', body: {'title': title});
     return OcSession.fromRaw((raw as Map).cast<String, dynamic>());
