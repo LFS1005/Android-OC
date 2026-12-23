@@ -4,7 +4,7 @@ import '../api/models.dart';
 import 'event_hub.dart';
 
 class CatalogState {
-  const CatalogState({
+  CatalogState({
     required this.providers,
     required this.models,
     required this.agents,
@@ -16,6 +16,16 @@ class CatalogState {
   final List<OcAgent> agents;
   final List<OcCommand> commands;
 
+  late final Map<(String, String), OcModelInfo> _modelsById = () {
+    final map = <(String, String), OcModelInfo>{};
+    for (final m in models) {
+      map.putIfAbsent((m.providerID, m.id), () => m);
+    }
+    return map;
+  }();
+
+  OcModelInfo? modelByIds(String providerID, String modelID) => _modelsById[(providerID, modelID)];
+
   OcAgent? agent(String? name) {
     if (name == null) return null;
     for (final a in agents) {
@@ -24,13 +34,8 @@ class CatalogState {
     return null;
   }
 
-  OcModelInfo? model(OcModelRef? modelRef) {
-    if (modelRef == null) return null;
-    for (final m in models) {
-      if (m.providerID == modelRef.providerID && m.id == modelRef.modelID) return m;
-    }
-    return null;
-  }
+  OcModelInfo? model(OcModelRef? modelRef) =>
+      modelRef == null ? null : _modelsById[(modelRef.providerID, modelRef.modelID)];
 }
 
 final catalogProvider = FutureProvider.autoDispose<CatalogState>((ref) async {

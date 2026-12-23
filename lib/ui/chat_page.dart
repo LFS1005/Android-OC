@@ -47,6 +47,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   final List<OcAttachment> _images = [];
   Widget? _cachedInputRow;
   String _cachedInputRowKey = '';
+  Widget? _cachedComposer;
+  String _cachedComposerKey = '';
 
   @override
   void initState() {
@@ -224,7 +226,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                             ),
                           ),
                         ),
-                      _composer(chat, commands, catalog, modelInfo, usage),
+                      _composer(chat, commands, catalog, modelInfo),
                     ],
                   ),
                 ),
@@ -290,41 +292,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     });
   }
 
-  OcModelInfo? _currentModel(ChatState chat, CatalogState? catalog, OcSession? session) {
-    if (catalog == null) return null;
-    OcModelInfo? find(String? providerID, String? modelID) {
-      if (providerID == null || modelID == null || providerID.isEmpty || modelID.isEmpty) return null;
-      for (final m in catalog.models) {
-        if (m.providerID == providerID && m.id == modelID) return m;
-      }
-      return null;
-    }
+  OcModelInfo? _currentModel(ChatState chat, CatalogState? catalog, OcSession? session) =>
+      _currentModelOf(chat, catalog, session);
 
-    final direct = catalog.model(chat.model);
-    if (direct != null) return direct;
-    final sessionModel = session?.model;
-    if (sessionModel != null) {
-      final found = find(
-        (sessionModel['providerID'] ?? sessionModel['provider'])?.toString(),
-        (sessionModel['id'] ?? sessionModel['modelID'])?.toString(),
-      );
-      if (found != null) return found;
-    }
-    for (var i = chat.messages.length - 1; i >= 0; i--) {
-      final m = chat.messages[i];
-      if (m.role != 'assistant') continue;
-      final found = find(m.providerID, m.modelID);
-      if (found != null) return found;
-    }
-    return null;
-  }
-
-  OcSession? _findSession(List<OcSession> sessions) {
-    for (final s in sessions) {
-      if (s.id == widget.sessionId) return s;
-    }
-    return null;
-  }
+  OcSession? _findSession(List<OcSession> sessions) => _findSessionIn(sessions, widget.sessionId);
 
   Widget _revertBanner(ChatState chat) {
     return LiquidGlass(
@@ -437,181 +408,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  (int, int) _usage(ChatState chat) {
-    int used = 0;
-    int speed = 0;
-    final messages = chat.messages;
-    final lastAssistantIndex = messages.lastIndexWhere((m) => m.role == 'assistant');
-    for (var i = messages.length - 1; i >= 0; i--) {
-      final m = messages[i];
-      if (m.role != 'assistant') continue;
-      final tokens = (m.info['tokens'] as Map?)?.cast<String, dynamic>();
-      final time = (m.info['time'] as Map?)?.cast<String, dynamic>() ?? const {};
-      final created = (time['created'] as num?)?.toInt() ?? m.created;
-      final completed = (time['completed'] as num?)?.toInt();
-      if (used == 0 && tokens != null) {
-        int n(Object? v) => v is num ? v.toInt() : 0;
-        final cache = (tokens['cache'] as Map?) ?? const {};
-        final input = n(tokens['input']) + n(cache['read']) + n(cache['write']);
-        final output = n(tokens['output']) + n(tokens['reasoning']);
-        used = input + output;
-        if (speed == 0 && created > 0 && output > 0) {
-          final end = completed ?? DateTime.now().millisecondsSinceEpoch;
-          final seconds = (end - created) / 1000.0;
-          if (seconds > 0.25) speed = (output / seconds).round();
-        }
-      }
-      if (speed == 0 && chat.running && i == lastAssistantIndex) {
-        var textLen = 0;
-        var nonEmpty = 0;
-        for (final p in m.parts) {
-          if (p['type'] != 'text') continue;
-          final t = p['text']?.toString() ?? '';
-          if (t.trim().isEmpty) continue;
-          textLen += t.length;
-          nonEmpty++;
-        }
-        if (nonEmpty > 1) textLen += (nonEmpty - 1) * 2;
-        final est = (textLen / 4).round();
-        if (est > 0 && created > 0) {
-          final seconds = (DateTime.now().millisecondsSinceEpoch - created) / 1000.0;
-          if (seconds > 0.25) speed = (est / seconds).round();
-        }
-      }
-      if (used > 0 && speed > 0) break;
-      if (speed > 0 && !chat.running && used > 0) break;
-    }
-    return (used, speed);
-  }
-
-  Widget _glassSurface({
-    required Widget child,
-    double radius = 22,
-    double blur = 0,
-    bool shadow = true,
-    Color? tint,
-    bool interactive = false,
-  }) {
-    return LiquidGlass(
-      borderRadius: radius,
-      blur: blur,
-      shadow: shadow,
-      tint: tint,
-      interactive: interactive,
-      child: child,
-    );
-  }
-
-  Widget _glassCircle({required IconData icon, required String tooltip, VoidCallback? onTap}) {
-    return Tooltip(
-      message: tooltip,
-      child: _glassSurface(
-        radius: 22,
-        blur: 0,
-        interactive: true,
-        child: SizedBox(
-          width: 44,
-          height: 44,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: onTap == null
-                  ? null
-                  : () {
-                      Feel.tap();
-                      onTap();
-                    },
-              customBorder: const CircleBorder(),
-              child: Icon(icon, size: 21, color: OcColors.text),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<void> _newChat() async {
-    final created = await ref.read(sessionsProvider.notifier).create(model: ref.read(chatProvider(widget.sessionId)).model);
-    if (!mounted || created == null) return;
-    await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: created.id)));
-  }
-
-  Future<void> _fork(OcMessage message) async {
-    final notifier = ref.read(chatProvider(widget.sessionId).notifier);
-    final messages = ref.read(chatProvider(widget.sessionId)).messages;
-    final index = messages.indexWhere((m) => m.id == message.id);
-    final forkAt = index >= 0 && index + 1 < messages.length ? messages[index + 1].id : null;
-    final created = await notifier.forkFromMessage(message.id, forkAtMessageID: forkAt);
-    if (!mounted) return;
-    if (created == null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('Fork 失败，请查看错误信息'))));
-      return;
-    }
-    ref.read(sessionsProvider.notifier).refresh();
-    if (!mounted) return;
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: created.id)));
-  }
-
-  Future<void> _revert(OcMessage message) async {
-    final notifier = ref.read(chatProvider(widget.sessionId).notifier);
-    final text = await notifier.revertToMessage(message.id);
-    if (!mounted) return;
-    if (text == null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('撤回失败，请查看错误信息'))));
-      return;
-    }
-    _input.text = text;
-    _input.selection = TextSelection.collapsed(offset: _input.text.length);
-    setState(() {
-      _wasReverted = true;
-      _armRevertBanner();
-    });
-    FocusScope.of(context).requestFocus(FocusNode());
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('已撤回，内容已填入输入框'))));
-  }
-
-  void _regenerate() {
-    ref.read(chatProvider(widget.sessionId).notifier).regenerateLast();
-  }
-
-  Widget _welcome() {
-    final hints = [context.tr('解释这个仓库的结构'), context.tr('修复构建错误'), context.tr('为这个模块写测试')];
-    return ListView(
-      padding: EdgeInsets.fromLTRB(28, _topHeight + 40, 28, _bottomHeight + 20),
-      children: [
-        Icon(Icons.tips_and_updates_outlined, size: 44, color: OcColors.accent),
-        const SizedBox(height: 16),
-        Center(
-          child: Text(context.tr('开始对话'),
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: OcColors.text)),
-        ),
-        const SizedBox(height: 6),
-        Center(
-          child: Text(context.tr('OpenCode 可以在当前项目里读取、修改和运行代码'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: OcColors.muted, fontSize: 12.5, height: 1.5)),
-        ),
-        const SizedBox(height: 24),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final hint in hints)
-              ActionChip(
-                label: Text(hint, style: const TextStyle(fontSize: 12)),
-                backgroundColor: OcColors.surface,
-                side: const BorderSide(color: OcColors.border),
-                onPressed: () {
-                  _input.text = hint;
-                  _input.selection = TextSelection.collapsed(offset: hint.length);
-                },
-              ),
-          ],
-        ),
-      ],
-    );
-  }
+  (int, int) _usage(ChatState chat) => _usageOf(chat);
 
   Widget _glassPanel({required Widget child, double radius = 28}) {
     return _glassSurface(radius: radius, blur: 12, child: child);
@@ -623,7 +420,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         color: Colors.white.withValues(alpha: 0.14),
       );
 
-  Widget _modeMetricsCapsule({
+  Widget _modeMetricsCapsule(BuildContext buildContext, {
     required ChatState chat,
     required CatalogState? catalog,
     required String agentLabel,
@@ -678,7 +475,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     children: [
                       const Icon(Icons.security_rounded, size: 14, color: OcColors.muted),
                       const SizedBox(width: 5),
-                      Text(_permissionModeLabel(chat.permissionMode),
+                      Text(_permissionModeLabel(buildContext, chat.permissionMode),
                           style: const TextStyle(fontSize: 12.5, color: OcColors.text, fontWeight: FontWeight.w600)),
                       const SizedBox(width: 1),
                       const Icon(Icons.chevron_right_rounded, size: 15, color: OcColors.faint),
@@ -725,13 +522,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     return FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: capsule);
   }
 
-  String _permissionModeLabel(ChatPermissionMode mode) => switch (mode) {
+  String _permissionModeLabel(BuildContext context, ChatPermissionMode mode) => switch (mode) {
         ChatPermissionMode.chatOnly => context.tr('对话（禁用tools）'),
         ChatPermissionMode.ask => context.tr('正常询问'),
         ChatPermissionMode.autoAllow => context.tr('自动允许'),
       };
 
-  String _permissionModeDescription(ChatPermissionMode mode) => switch (mode) {
+  String _permissionModeDescription(BuildContext context, ChatPermissionMode mode) => switch (mode) {
         ChatPermissionMode.chatOnly => context.tr('只进行纯对话，不调用任何工具'),
         ChatPermissionMode.ask => context.tr('工具需要授权时弹出确认'),
         ChatPermissionMode.autoAllow => context.tr('自动允许工具权限申请'),
@@ -760,9 +557,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 children: [
                   for (final mode in ChatPermissionMode.values)
                     ListTile(
-                      title: Text(_permissionModeLabel(mode), style: const TextStyle(fontSize: 13.5)),
+                      title: Text(_permissionModeLabel(context, mode), style: const TextStyle(fontSize: 13.5)),
                       subtitle: Text(
-                        _permissionModeDescription(mode),
+                        _permissionModeDescription(context, mode),
                         style: const TextStyle(fontSize: 11.5, color: OcColors.muted),
                       ),
                       trailing: chat.permissionMode == mode
@@ -783,13 +580,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     );
   }
 
-  Widget _composer(ChatState chat, List<OcCommand> commands, CatalogState? catalog, OcModelInfo? modelInfo,
-      (int, int) usage) {
-    final agentLabel = chat.agent == null || chat.agent!.isEmpty ? 'build' : chat.agent!;
-    final ctx = modelInfo?.contextLimit ?? 0;
-    final used = usage.$1;
-    final speed = usage.$2;
+  Widget _composer(ChatState chat, List<OcCommand> commands, CatalogState? catalog, OcModelInfo? modelInfo) {
     final visionWarning = _images.isNotEmpty && modelInfo != null && !modelInfo.attachment;
+    final imagesKey = _images.isEmpty ? '' : _images.map((a) => identityHashCode(a)).join(',');
+    final commandsKey = _slash && commands.isNotEmpty ? commands.map((c) => c.name).join(',') : '';
+    final key = '$currentLanguageCode|${OcColors.accent.toARGB32()}|${OcGlass.transparency}|${OcGlass.highlight}'
+        '|$visionWarning|$imagesKey|${_images.length}|$_slash|$commandsKey'
+        '|${chat.running}|${chat.stopping}|${chat.sending}|$_hasText';
+    if (_cachedComposer == null || _cachedComposerKey != key) {
+      _cachedComposerKey = key;
+      _cachedComposer = _buildComposer(context, chat, commands, visionWarning);
+    }
+    return _cachedComposer!;
+  }
+
+  Widget _buildComposer(BuildContext context, ChatState chat, List<OcCommand> commands, bool visionWarning) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
       child: _glassPanel(
@@ -900,13 +705,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    _modeMetricsCapsule(
-                      chat: chat,
-                      catalog: catalog,
-                      agentLabel: agentLabel,
-                      used: used,
-                      ctx: ctx,
-                      speed: speed,
+                    _ComposerMetrics(
+                      sessionId: widget.sessionId,
+                      builder: (buildContext, chat, catalog, agentLabel, used, ctx, speed) =>
+                          _modeMetricsCapsule(
+                        buildContext,
+                        chat: chat,
+                        catalog: catalog,
+                        agentLabel: agentLabel,
+                        used: used,
+                        ctx: ctx,
+                        speed: speed,
+                      ),
                     ),
                   ],
                 ),
@@ -1473,6 +1283,173 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       ),
     );
   }
+
+  Widget _glassSurface({
+    required Widget child,
+    double radius = 22,
+    double blur = 0,
+    bool shadow = true,
+    Color? tint,
+    bool interactive = false,
+  }) {
+    return LiquidGlass(
+      borderRadius: radius,
+      blur: blur,
+      shadow: shadow,
+      tint: tint,
+      interactive: interactive,
+      child: child,
+    );
+  }
+
+  Widget _glassCircle({required IconData icon, required String tooltip, VoidCallback? onTap}) {
+    return Tooltip(
+      message: tooltip,
+      child: _glassSurface(
+        radius: 22,
+        blur: 0,
+        interactive: true,
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap == null
+                  ? null
+                  : () {
+                      Feel.tap();
+                      onTap();
+                    },
+              customBorder: const CircleBorder(),
+              child: Icon(icon, size: 21, color: OcColors.text),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _newChat() async {
+    final created = await ref.read(sessionsProvider.notifier).create(model: ref.read(chatProvider(widget.sessionId)).model);
+    if (!mounted || created == null) return;
+    await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: created.id)));
+  }
+
+  Future<void> _fork(OcMessage message) async {
+    final notifier = ref.read(chatProvider(widget.sessionId).notifier);
+    final messages = ref.read(chatProvider(widget.sessionId)).messages;
+    final index = messages.indexWhere((m) => m.id == message.id);
+    final forkAt = index >= 0 && index + 1 < messages.length ? messages[index + 1].id : null;
+    final created = await notifier.forkFromMessage(message.id, forkAtMessageID: forkAt);
+    if (!mounted) return;
+    if (created == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('Fork 失败，请查看错误信息'))));
+      return;
+    }
+    ref.read(sessionsProvider.notifier).refresh();
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ChatPage(sessionId: created.id)));
+  }
+
+  Future<void> _revert(OcMessage message) async {
+    final notifier = ref.read(chatProvider(widget.sessionId).notifier);
+    final text = await notifier.revertToMessage(message.id);
+    if (!mounted) return;
+    if (text == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('撤回失败，请查看错误信息'))));
+      return;
+    }
+    _input.text = text;
+    _input.selection = TextSelection.collapsed(offset: _input.text.length);
+    setState(() {
+      _wasReverted = true;
+      _armRevertBanner();
+    });
+    FocusScope.of(context).requestFocus(FocusNode());
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('已撤回，内容已填入输入框'))));
+  }
+
+  void _regenerate() {
+    ref.read(chatProvider(widget.sessionId).notifier).regenerateLast();
+  }
+
+  Widget _welcome() {
+    final hints = [context.tr('解释这个仓库的结构'), context.tr('修复构建错误'), context.tr('为这个模块写测试')];
+    return ListView(
+      padding: EdgeInsets.fromLTRB(28, _topHeight + 40, 28, _bottomHeight + 20),
+      children: [
+        Icon(Icons.tips_and_updates_outlined, size: 44, color: OcColors.accent),
+        const SizedBox(height: 16),
+        Center(
+          child: Text(context.tr('开始对话'),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: OcColors.text)),
+        ),
+        const SizedBox(height: 6),
+        Center(
+          child: Text(context.tr('OpenCode 可以在当前项目里读取、修改和运行代码'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: OcColors.muted, fontSize: 12.5, height: 1.5)),
+        ),
+        const SizedBox(height: 24),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final hint in hints)
+              ActionChip(
+                label: Text(hint, style: const TextStyle(fontSize: 12)),
+                backgroundColor: OcColors.surface,
+                side: const BorderSide(color: OcColors.border),
+                onPressed: () {
+                  _input.text = hint;
+                  _input.selection = TextSelection.collapsed(offset: hint.length);
+                },
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+}
+
+typedef _ComposerMetricsBuilder = Widget Function(
+  BuildContext context,
+  ChatState chat,
+  CatalogState? catalog,
+  String agentLabel,
+  int used,
+  int ctx,
+  int speed,
+);
+
+class _ComposerMetrics extends ConsumerWidget {
+  const _ComposerMetrics({required this.sessionId, required this.builder});
+
+  final String sessionId;
+  final _ComposerMetricsBuilder builder;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final chat = ref.watch(chatProvider(sessionId));
+    final catalog = ref.watch(catalogProvider).value;
+    final sessions = ref.watch(sessionsProvider).sessions;
+    final session = _findSessionIn(sessions, sessionId);
+    final modelInfo = _currentModelOf(chat, catalog, session);
+    final usage = _usageOf(chat);
+    final agentLabel = chat.agent == null || chat.agent!.isEmpty ? 'build' : chat.agent!;
+    return builder(
+      context,
+      chat,
+      catalog,
+      agentLabel,
+      usage.$1,
+      modelInfo?.contextLimit ?? 0,
+      usage.$2,
+    );
+  }
 }
 
 class _CapsuleRingPainter extends CustomPainter {
@@ -1560,5 +1537,82 @@ class _Tag extends StatelessWidget {
     );
   }
 }
+OcModelInfo? _currentModelOf(ChatState chat, CatalogState? catalog, OcSession? session) {
+  if (catalog == null) return null;
+  OcModelInfo? find(String? providerID, String? modelID) {
+    if (providerID == null || modelID == null || providerID.isEmpty || modelID.isEmpty) return null;
+    return catalog.modelByIds(providerID, modelID);
+  }
 
+  final direct = catalog.model(chat.model);
+  if (direct != null) return direct;
+  final sessionModel = session?.model;
+  if (sessionModel != null) {
+    final found = find(
+      (sessionModel['providerID'] ?? sessionModel['provider'])?.toString(),
+      (sessionModel['id'] ?? sessionModel['modelID'])?.toString(),
+    );
+    if (found != null) return found;
+  }
+  for (var i = chat.messages.length - 1; i >= 0; i--) {
+    final m = chat.messages[i];
+    if (m.role != 'assistant') continue;
+    final found = find(m.providerID, m.modelID);
+    if (found != null) return found;
+  }
+  return null;
+}
 
+OcSession? _findSessionIn(List<OcSession> sessions, String sessionId) {
+  for (final s in sessions) {
+    if (s.id == sessionId) return s;
+  }
+  return null;
+}
+
+(int, int) _usageOf(ChatState chat) {
+  int used = 0;
+  int speed = 0;
+  final messages = chat.messages;
+  final lastAssistantIndex = messages.lastIndexWhere((m) => m.role == 'assistant');
+  for (var i = messages.length - 1; i >= 0; i--) {
+    final m = messages[i];
+    if (m.role != 'assistant') continue;
+    final tokens = (m.info['tokens'] as Map?)?.cast<String, dynamic>();
+    final time = (m.info['time'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final created = (time['created'] as num?)?.toInt() ?? m.created;
+    final completed = (time['completed'] as num?)?.toInt();
+    if (used == 0 && tokens != null) {
+      int n(Object? v) => v is num ? v.toInt() : 0;
+      final cache = (tokens['cache'] as Map?) ?? const {};
+      final input = n(tokens['input']) + n(cache['read']) + n(cache['write']);
+      final output = n(tokens['output']) + n(tokens['reasoning']);
+      used = input + output;
+      if (speed == 0 && created > 0 && output > 0) {
+        final end = completed ?? DateTime.now().millisecondsSinceEpoch;
+        final seconds = (end - created) / 1000.0;
+        if (seconds > 0.25) speed = (output / seconds).round();
+      }
+    }
+    if (speed == 0 && chat.running && i == lastAssistantIndex) {
+      var textLen = 0;
+      var nonEmpty = 0;
+      for (final p in m.parts) {
+        if (p['type'] != 'text') continue;
+        final t = p['text']?.toString() ?? '';
+        if (t.trim().isEmpty) continue;
+        textLen += t.length;
+        nonEmpty++;
+      }
+      if (nonEmpty > 1) textLen += (nonEmpty - 1) * 2;
+      final est = (textLen / 4).round();
+      if (est > 0 && created > 0) {
+        final seconds = (DateTime.now().millisecondsSinceEpoch - created) / 1000.0;
+        if (seconds > 0.25) speed = (est / seconds).round();
+      }
+    }
+    if (used > 0 && speed > 0) break;
+    if (speed > 0 && !chat.running && used > 0) break;
+  }
+  return (used, speed);
+}

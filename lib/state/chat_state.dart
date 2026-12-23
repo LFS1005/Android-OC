@@ -507,6 +507,8 @@ class ChatController extends Notifier<ChatState> {
     final batch = List.of(_pendingDeltas);
     _pendingDeltas.clear();
     final list = [...state.messages];
+    final workingParts = <int, List<Map<String, dynamic>>>{};
+    final workingPartMaps = <(String, String), Map<String, dynamic>>{};
     for (final d in batch) {
       var index = list.indexWhere((m) => m.id == d.messageID);
       if (index < 0) {
@@ -521,24 +523,31 @@ class ChatController extends Notifier<ChatState> {
         ));
         index = list.length - 1;
       }
-      final message = list[index];
-      final parts = [...message.parts];
-      var pIndex = parts.indexWhere((p) => p['id']?.toString() == d.partID);
-      if (pIndex < 0) {
-        parts.add({
-          'id': d.partID,
-          'sessionID': sessionId,
-          'messageID': d.messageID,
-          'type': d.field == 'reasoning' ? 'reasoning' : 'text',
-          d.field: '',
-        });
-        pIndex = parts.length - 1;
+      final parts = workingParts.putIfAbsent(index, () => [...list[index].parts]);
+      final mapKey = (d.messageID, d.partID);
+      var part = workingPartMaps[mapKey];
+      if (part == null) {
+        var pIndex = parts.indexWhere((p) => p['id']?.toString() == d.partID);
+        if (pIndex < 0) {
+          part = {
+            'id': d.partID,
+            'sessionID': sessionId,
+            'messageID': d.messageID,
+            'type': d.field == 'reasoning' ? 'reasoning' : 'text',
+            d.field: '',
+          };
+          parts.add(part);
+        } else {
+          part = {...parts[pIndex]};
+          parts[pIndex] = part;
+        }
+        workingPartMaps[mapKey] = part;
       }
-      final part = {...parts[pIndex]};
       part[d.field] = '${part[d.field] ?? ''}${d.delta}';
       if (d.field == 'text') Feel.feedStream(_streamTexture, '${part[d.field]}');
-      parts[pIndex] = part;
-      list[index] = message.copyWith(parts: parts);
+    }
+    for (final entry in workingParts.entries) {
+      list[entry.key] = list[entry.key].copyWith(parts: entry.value);
     }
     state = state.copyWith(messages: list);
   }

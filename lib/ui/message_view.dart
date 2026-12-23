@@ -332,7 +332,7 @@ class _UserMessageState extends State<_UserMessage> {
   @override
   Widget build(BuildContext context) {
     final language = AppLocaleScope.of(context);
-    final stamp = '$language|${OcColors.accent.toARGB32()}';
+    final stamp = '$language|${OcColors.accent.toARGB32()}|${OcGlass.transparency}|${OcGlass.highlight}';
     final hasRevert = widget.onRevert != null;
     if (_builtWidget == null ||
         !identical(_builtMessage, widget.message) ||
@@ -480,7 +480,7 @@ class _AssistantMessageState extends State<_AssistantMessage> {
   Widget build(BuildContext context) {
     final message = widget.message;
     final parts = message.parts;
-    final stamp = '$currentLanguageCode|${OcColors.accent.toARGB32()}';
+    final stamp = '$currentLanguageCode|${OcColors.accent.toARGB32()}|${OcGlass.transparency}|${OcGlass.highlight}';
     if (stamp != _cacheStamp) {
       _cacheStamp = stamp;
       _partCache.clear();

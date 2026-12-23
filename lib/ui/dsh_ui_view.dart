@@ -8,14 +8,23 @@ import '../l10n/app_strings.dart';
 import '../runtime/access_bridge.dart';
 import '../theme/app_theme.dart';
 
-List<Color> get _chartPalette => [
-  OcColors.accent,
-  OcColors.green,
-  OcColors.amber,
-  OcColors.red,
-  Color(0xFFBEAEDE),
-  OcColors.info,
-];
+final RegExp _inlinePattern = RegExp(r'(\*\*[^*]+\*\*|`[^`]+`)');
+Color? _chartPaletteAccent;
+List<Color>? _chartPaletteCache;
+
+List<Color> get _chartPalette {
+  final accent = OcColors.accent;
+  if (_chartPaletteCache != null && _chartPaletteAccent == accent) return _chartPaletteCache!;
+  _chartPaletteAccent = accent;
+  return _chartPaletteCache = [
+    accent,
+    OcColors.green,
+    OcColors.amber,
+    OcColors.red,
+    Color(0xFFBEAEDE),
+    OcColors.info,
+  ];
+}
 
 /// Renders markdown text, turning ```dsh-ui JSON blueprints into native cards.
 class RichMarkdown extends StatelessWidget {
@@ -319,9 +328,8 @@ class _DshUiCardState extends State<DshUiCard> {
 
   Widget _inlineText(String text, {required TextStyle base}) {
     final spans = <InlineSpan>[];
-    final pattern = RegExp(r'(\*\*[^*]+\*\*|`[^`]+`)');
     var cursor = 0;
-    for (final m in pattern.allMatches(text)) {
+    for (final m in _inlinePattern.allMatches(text)) {
       if (m.start > cursor) spans.add(TextSpan(text: text.substring(cursor, m.start)));
       final token = m.group(0)!;
       if (token.startsWith('**')) {
