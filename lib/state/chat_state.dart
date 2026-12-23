@@ -48,19 +48,7 @@ class ChatState {
 
   bool get reverted => revertMessageID != null && revertMessageID!.isNotEmpty;
 
-  bool get hasActiveTool {
-    for (final message in messages) {
-      for (final part in message.parts) {
-        if (part['type'] != 'tool') continue;
-        final state = part['state'];
-        final toolStatus = state is Map ? state['status']?.toString() : part['status']?.toString();
-        if (toolStatus == 'running' || toolStatus == 'pending') return true;
-      }
-    }
-    return false;
-  }
-
-  bool get running => status == 'busy' || status == 'retry' || hasActiveTool;
+  bool get running => status == 'busy' || status == 'retry';
 
   ChatState copyWith({
     List<OcMessage>? messages,
@@ -217,6 +205,8 @@ class ChatController extends Notifier<ChatState> {
         todos: todos,
         status: status,
         loading: false,
+        sending: false,
+        stopping: false,
         revertMessageID: session.revertMessageID,
         clearRevert: !session.reverted,
         clearError: true,
@@ -346,9 +336,11 @@ class ChatController extends Notifier<ChatState> {
         }
       case 'session.status':
         final s = props['status'];
+        final next = s is Map ? '${s['type'] ?? 'idle'}' : '${s ?? 'idle'}';
         state = state.copyWith(
-          status: s is Map ? '${s['type'] ?? 'idle'}' : '${s ?? 'idle'}',
+          status: next,
           sending: false,
+          stopping: next == 'busy' || next == 'retry' ? state.stopping : false,
         );
       case 'session.idle':
         final wasBusy = state.status != 'idle';
@@ -381,7 +373,7 @@ class ChatController extends Notifier<ChatState> {
         final err = props['error'];
         final text = err is Map ? (err['data']?['message'] ?? err['name'] ?? '$err') : '$err';
         Feel.haptic(Haptic.error);
-        state = state.copyWith(error: '$text', status: 'idle');
+        state = state.copyWith(error: '$text', status: 'idle', stopping: false, sending: false);
       case 'permission.asked':
         final p = OcPermission.fromJson(props);
         if (p.sessionID == sessionId) {
@@ -575,12 +567,15 @@ class ChatController extends Notifier<ChatState> {
               m.parts.any((p) => p['_optimistic'] == true))
           .toList();
       final messages = [...serverMessages, ...extras];
+      final active = status == 'busy' || status == 'retry';
       state = state.copyWith(
         messages: messages,
         permissions: permissions,
         questions: questions,
         status: status,
         loading: false,
+        sending: active && state.sending,
+        stopping: active && state.stopping,
         clearError: true,
       );
       ocLog('chat', 'resync session=$sessionId messages=${messages.length} status=$status');
@@ -701,11 +696,11 @@ class ChatController extends Notifier<ChatState> {
 
   Future<void> stop() async {
     final api = _api;
-    if (api == null || state.stopping) return;
+    if (api == null) return;
     ocLog('chat', 'abort requested session=$sessionId');
     state = state.copyWith(stopping: true);
     try {
-      await api.abort(sessionId, directory: _directory);
+      await api.abort(sessionId, directory: _directory).timeout(const Duration(seconds: 8));
       ocLog('chat', 'abort ok session=$sessionId');
       Feel.stopped();
       if (ref.mounted) state = state.copyWith(status: 'idle', stopping: false, sending: false);
@@ -713,6 +708,7 @@ class ChatController extends Notifier<ChatState> {
     } catch (e) {
       ocLog('chat', 'abort failed: $e');
       if (ref.mounted) state = state.copyWith(stopping: false, error: '$e');
+      unawaited(_resync(api));
     }
   }
 
