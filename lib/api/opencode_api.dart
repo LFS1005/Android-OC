@@ -310,6 +310,7 @@ class OcApi {
     OcModelRef? model,
     String? agent,
     Map<String, bool>? tools,
+    String? system,
     String? variant,
     String? directory,
   }) async {
@@ -318,6 +319,7 @@ class OcApi {
       if (model != null) 'model': model.toJson(),
       if (agent != null && agent.isNotEmpty) 'agent': agent,
       'tools': ?tools,
+      if (system != null && system.isNotEmpty) 'system': system,
       if (variant != null && variant.isNotEmpty) 'variant': variant,
       'parts': [
         if (text.trim().isNotEmpty) {'type': 'text', 'text': text},

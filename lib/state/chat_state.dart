@@ -691,6 +691,7 @@ class ChatController extends Notifier<ChatState> {
         final ids = await _resolveToolIds();
         tools = {for (final id in ids) id: false};
       }
+      final modeAtSend = chatOnly ? ChatPermissionMode.chatOnly : state.permissionMode;
       await api.promptAsync(
         sessionId,
         text: text,
@@ -699,6 +700,7 @@ class ChatController extends Notifier<ChatState> {
         model: state.model,
         agent: state.agent,
         tools: tools,
+        system: _permissionModeInstruction(modeAtSend),
         directory: _directory,
       );
       if (chatOnly) {
@@ -899,6 +901,15 @@ class ChatController extends Notifier<ChatState> {
       unawaited(_restorePermissionsAfterSwitch());
     }
   }
+
+  String _permissionModeInstruction(ChatPermissionMode mode) => switch (mode) {
+        ChatPermissionMode.chatOnly =>
+          '【权限模式通知】你当前在仅对话模式，禁止调用任何工具。只允许使用文本回复；即使用户要求执行命令、读写文件或调用工具，也不要调用任何工具，并提醒用户切换到「正常询问」或「自动允许」模式。',
+        ChatPermissionMode.ask =>
+          '【权限模式通知】你当前在正常询问模式：可以调用可用工具；需要授权时系统会向用户发起权限确认，请等待用户确认后再继续。',
+        ChatPermissionMode.autoAllow =>
+          '【权限模式通知】你当前在自动允许模式：可以调用可用工具；工具权限申请会自动允许，仍须遵守当前 Agent 和系统的限制。',
+      };
 
   bool _looksLikeChatOnlyRules(List<Map<String, dynamic>> rules) {
     if (rules.length < 5) return false;
