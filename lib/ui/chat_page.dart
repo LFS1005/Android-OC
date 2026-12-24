@@ -777,10 +777,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 decoration: InputDecoration(
                   hintText: context.tr('给 OpenCode 发消息…'),
                   filled: false,
+                  isDense: true,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.fromLTRB(6, 8, 6, 8),
+                  contentPadding: const EdgeInsets.fromLTRB(6, 9, 6, 9),
                 ),
               ),
             ),

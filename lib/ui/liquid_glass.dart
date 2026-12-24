@@ -486,6 +486,7 @@ class GlassSheet extends StatelessWidget {
       blur: 18,
       shadow: false,
       width: double.infinity,
+      backgroundColor: OcColors.surfaceSolid,
       child: SizedBox(height: height, child: child),
     );
   }

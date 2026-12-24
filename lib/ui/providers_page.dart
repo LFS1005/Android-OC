@@ -169,7 +169,7 @@ class _ProvidersPageState extends ConsumerState<ProvidersPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: OcColors.surface,
+        backgroundColor: OcColors.surfaceSolid,
         title: Text(context.tr('删除供应商？')),
         content: Text(
             context.tx('将移除「${provider.name}」及其 ${provider.models.length} 个模型配置。',
@@ -722,7 +722,7 @@ class _ProviderFormPageState extends ConsumerState<ProviderFormPage> {
     final id = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: OcColors.surface,
+        backgroundColor: OcColors.surfaceSolid,
         title: Text(context.tr('手动添加模型')),
         content: TextField(controller: controller, autofocus: true, decoration: InputDecoration(hintText: context.tr('模型 ID，例如 gpt-4o'))),
         actions: [

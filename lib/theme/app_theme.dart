@@ -14,7 +14,7 @@ abstract final class OcColors {
   static const bg = Color(0xFF1B1C23);
   static const surface = Color(0x14FFFFFF);
   static const surfaceHigh = Color(0x24FFFFFF);
-  static const surfaceSolid = Color(0xF51A1D26);
+  static const surfaceSolid = Color(0xFF1A1D26);
   static const border = Color(0x2BFFFFFF);
   static const hairline = Color(0x1FFFFFFF);
   static const text = Color(0xFFF5F7FB);

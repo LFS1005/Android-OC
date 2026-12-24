@@ -328,7 +328,7 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
     final title = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: OcColors.surface,
+        backgroundColor: OcColors.surfaceSolid,
         title: Text(context.tr('重命名会话')),
         content: TextField(
           controller: controller,
@@ -350,7 +350,7 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: OcColors.surface,
+        backgroundColor: OcColors.surfaceSolid,
         title: Text(context.tr('删除会话？')),
         content: Text(context.tx('“${session.title}” 及其消息将被永久删除。', '“${session.title}” and its messages will be permanently deleted.'), style: const TextStyle(color: OcColors.muted)),
         actions: [

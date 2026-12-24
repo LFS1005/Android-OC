@@ -55,7 +55,7 @@ Future<bool> _confirm(BuildContext context,
   final ok = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      backgroundColor: OcColors.surface,
+      backgroundColor: OcColors.surfaceSolid,
       title: Text(title),
       content: Text(body, style: const TextStyle(color: OcColors.muted)),
       actions: [
@@ -106,7 +106,7 @@ Future<bool> _openRemoteConfig(BuildContext context, WidgetRef ref) async {
   final config = await showModalBottomSheet<RemoteBackupConfig>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: OcColors.surface,
+    backgroundColor: OcColors.surfaceSolid,
     builder: (_) => _RemoteConfigSheet(initial: ref.read(remoteBackupConfigProvider)),
   );
   if (config == null) return false;
@@ -117,7 +117,7 @@ Future<bool> _openRemoteConfig(BuildContext context, WidgetRef ref) async {
 Future<_BackupDestination?> _pickBackupDestination(BuildContext context, RemoteBackupConfig config) {
   return showModalBottomSheet<_BackupDestination>(
     context: context,
-    backgroundColor: OcColors.surface,
+    backgroundColor: OcColors.surfaceSolid,
     builder: (sheetContext) => SafeArea(
       top: false,
       child: Column(
@@ -157,7 +157,7 @@ Future<_BackupDestination?> _pickBackupDestination(BuildContext context, RemoteB
 Future<_RestoreSource?> _pickRestoreSource(BuildContext context, RemoteBackupConfig config) {
   return showModalBottomSheet<_RestoreSource>(
     context: context,
-    backgroundColor: OcColors.surface,
+    backgroundColor: OcColors.surfaceSolid,
     builder: (sheetContext) => SafeArea(
       top: false,
       child: Column(
@@ -277,7 +277,7 @@ Future<void> runRestoreFlow(BuildContext context, WidgetRef ref, {required bool 
       remoteFile = await showModalBottomSheet<RemoteBackupFile>(
         context: context,
         isScrollControlled: true,
-        backgroundColor: OcColors.surface,
+        backgroundColor: OcColors.surfaceSolid,
         builder: (_) => _RemoteImagePickerSheet(config: config),
       );
     }
