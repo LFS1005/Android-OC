@@ -192,7 +192,7 @@ object RemoteBackupStore {
         }
     }
 
-    private fun withFtp(config: RemoteBackupConfig, block: (FTPClient) -> Unit) {
+    private fun <T> withFtp(config: RemoteBackupConfig, block: (FTPClient) -> T): T {
         val endpoint = parseFtpEndpoint(config)
         val implicit = config.protocol == "ftps" && endpoint.second == 990
         val client: FTPClient = if (config.protocol == "ftps") {
@@ -223,7 +223,7 @@ object RemoteBackupStore {
             if (!client.setFileType(FTP.BINARY_FILE_TYPE)) {
                 throw RemoteStoreException("remote_failed", "FTP TYPE I ${client.replyCode} ${client.replyString}")
             }
-            block(client)
+            return block(client)
         } catch (e: RemoteStoreException) {
             throw e
         } catch (e: Throwable) {
