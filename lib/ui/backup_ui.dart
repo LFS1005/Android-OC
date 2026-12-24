@@ -425,13 +425,13 @@ class _RemoteImagePickerSheetState extends ConsumerState<_RemoteImagePickerSheet
                   return ListView.separated(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     itemCount: files.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1, indent: 56, color: OcColors.border),
+                    separatorBuilder: (_, _) => const Divider(height: 1, indent: 56, color: OcColors.border),
                     itemBuilder: (context, index) {
                       final file = files[index];
                       final time = _formatTime(file.modified);
                       final detail = [if (file.size > 0) _formatBytes(file.size), if (time.isNotEmpty) time].join(' · ');
                       return ListTile(
-                        leading: const Icon(Icons.archive_outlined, color: OcColors.accent),
+                        leading: const Icon(Icons.archive_outlined),
                         title: Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis),
                         subtitle: detail.isEmpty ? null : Text(detail, style: const TextStyle(fontSize: 12)),
                         trailing: const Icon(Icons.chevron_right_rounded),
@@ -568,7 +568,8 @@ class _RemoteConfigSheetState extends State<_RemoteConfigSheet> {
               ),
               const SizedBox(height: 14),
               DropdownButtonFormField<RemoteBackupProtocol>(
-                value: _protocol,
+                key: ValueKey(_protocol),
+                initialValue: _protocol,
                 decoration: InputDecoration(labelText: context.tr('协议')),
                 items: RemoteBackupProtocol.values
                     .map((item) => DropdownMenuItem(
