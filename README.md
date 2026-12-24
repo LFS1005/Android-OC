@@ -19,7 +19,7 @@
 
 ---
 
-**Android-OC** brings [OpenCode](https://github.com/anomalyco/opencode) to Android, redesigned for touch, mobile networks and background use. No Termux or VM to set up: one APK lets you read, edit and run code on your phone. The app interface is currently in Chinese.
+**Android-OC** brings [OpenCode](https://github.com/anomalyco/opencode) to Android, redesigned for touch, mobile networks and background use. No Termux or VM to set up: one APK lets you read, edit and run code on your phone. The app interface supports Chinese and English.
 
 <a id="features"></a>
 
