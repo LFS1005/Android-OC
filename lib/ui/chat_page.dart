@@ -38,6 +38,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _hasText = false;
   bool _showJump = false;
   bool _follow = true;
+  int _snapToken = 0;
   Timer? _tick;
   Timer? _revertTimer;
   bool _revertVisible = false;
@@ -104,6 +105,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       duration: const Duration(milliseconds: 260),
       curve: Curves.easeOutCubic,
     );
+    _snapToBottom(remaining: 2);
+  }
+
+  void _snapToBottom({int remaining = 3}) {
+    final token = ++_snapToken;
+    void pass(int left) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || token != _snapToken || !_scroll.hasClients) return;
+        final position = _scroll.position;
+        final target = position.maxScrollExtent;
+        if ((position.pixels - target).abs() > 0.5) position.jumpTo(target);
+        if (left > 1) pass(left - 1);
+      });
+    }
+    pass(remaining);
   }
 
   @override
@@ -119,12 +135,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         '${chat.messages.length}|${chat.running}|${chat.messages.isEmpty ? 0 : chat.messages.last.parts.length}|${chat.messages.isEmpty ? 0 : (chat.messages.last.parts.isEmpty ? 0 : (chat.messages.last.parts.last['text']?.toString().length ?? 0))}';
     if (signature != _signature) {
       _signature = signature;
-      if (_follow) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!_scroll.hasClients) return;
-          _scroll.jumpTo(_scroll.position.maxScrollExtent);
-        });
-      }
+      if (_follow) _snapToBottom();
     }
     final lastAssistantIndex = chat.messages.lastIndexWhere((m) => m.role == 'assistant');
     final inputText = _input.text;
@@ -192,6 +203,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   onChange: (size) {
                     if ((size.height - _bottomHeight).abs() > 0.5 && mounted) {
                       setState(() => _bottomHeight = size.height);
+                      if (_follow) _snapToBottom(remaining: 2);
                     }
                   },
                   child: Column(
@@ -239,6 +251,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   onChange: (size) {
                     if ((size.height - _topHeight).abs() > 0.5 && mounted) {
                       setState(() => _topHeight = size.height);
+                      if (_follow) _snapToBottom(remaining: 2);
                     }
                   },
                   child: Column(

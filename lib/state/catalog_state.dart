@@ -38,7 +38,7 @@ class CatalogState {
       modelRef == null ? null : _modelsById[(modelRef.providerID, modelRef.modelID)];
 }
 
-final catalogProvider = FutureProvider.autoDispose<CatalogState>((ref) async {
+final catalogProvider = FutureProvider<CatalogState>((ref) async {
   final api = ref.watch(apiProvider);
   if (api == null) throw StateError('Not connected');
   final results = await Future.wait([api.providers(), api.agents(), api.commands()]);

@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../feel/feel.dart';
 import '../l10n/app_strings.dart';
 import '../state/appearance_state.dart';
+import '../state/catalog_state.dart';
 import '../state/sessions_state.dart';
 import '../theme/app_theme.dart';
 import 'chat_page.dart';
@@ -33,6 +34,7 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
   @override
   Widget build(BuildContext context) {
     ref.watch(appearanceProvider);
+    ref.watch(catalogProvider);
     final sessions = ref.watch(sessionsProvider);
     final filtered = _query.isEmpty
         ? sessions.sessions

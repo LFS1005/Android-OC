@@ -174,8 +174,17 @@ class ChatController extends Notifier<ChatState> {
       if (!_alive(api, generation)) return;
       final directory = session.directory.isEmpty ? null : session.directory;
       _directory = directory;
+      final messages = await api.messages(sessionId, directory: directory);
+      if (!_alive(api, generation)) return;
+      // Show the conversation as soon as messages arrive; permissions/status/commands
+      // are filled in right after without blocking the first readable frame.
+      state = state.copyWith(
+        messages: messages,
+        revertMessageID: session.revertMessageID,
+        clearRevert: !session.reverted,
+        clearError: true,
+      );
       final results = await Future.wait([
-        api.messages(sessionId, directory: directory),
         api.statuses(directory: directory),
         api.permissions(directory: directory),
         api.questions(directory: directory),
@@ -183,18 +192,17 @@ class ChatController extends Notifier<ChatState> {
         api.commands(directory: directory),
       ]);
       if (!_alive(api, generation)) return;
-      final messages = results[0] as List<OcMessage>;
-      final statuses = results[1] as Map<String, dynamic>;
-      final permissions = (results[2] as List<OcPermission>)
+      final statuses = results[0] as Map<String, dynamic>;
+      final permissions = (results[1] as List<OcPermission>)
           .where((p) => p.sessionID == sessionId)
           .toList();
-      final questions = (results[3] as List<OcQuestionRequest>)
+      final questions = (results[2] as List<OcQuestionRequest>)
           .where((q) => q.sessionID == sessionId)
           .toList();
-      final todos = (results[4] as List<Map<String, dynamic>>)
+      final todos = (results[3] as List<Map<String, dynamic>>)
           .map((e) => OcTodo.fromJson(e))
           .toList();
-      final commands = results[5] as List<OcCommand>;
+      final commands = results[4] as List<OcCommand>;
       _commands
         ..clear()
         ..addAll(commands);
@@ -211,7 +219,6 @@ class ChatController extends Notifier<ChatState> {
       }
       _initialized = true;
       state = state.copyWith(
-        messages: messages,
         permissions: permissions,
         questions: questions,
         todos: todos,
