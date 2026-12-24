@@ -31,6 +31,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.exp
 
 class LocalRuntime(
     private val context: Context,
@@ -56,6 +57,7 @@ class LocalRuntime(
     @Volatile private var lastHealthError = ""
     @Volatile private var startedAt = 0L
     @Volatile private var extractedCount = 0
+    @Volatile private var startupProgress = 0.0
     @Volatile private var terminalProcess: Process? = null
     @Volatile private var terminalRun = 0
 
@@ -80,6 +82,7 @@ class LocalRuntime(
         "restoring" to restoring,
         "backingUp" to backingUp,
         "rootfsReady" to (File(rootfsDir, ".oc_pocket_rootfs").exists() && File(rootfsDir, "usr/local/bin/opencode").exists()),
+        "progress" to startupProgress.coerceIn(0.0, 1.0),
     )
 
     fun diagnostics(): Map<String, Any> {
@@ -152,6 +155,7 @@ class LocalRuntime(
         stopping = false
         error = null
         startedAt = System.currentTimeMillis()
+        startupProgress = 0.0
         healthChecks = 0
         lastHealthError = ""
         phase = "extracting"
@@ -684,9 +688,11 @@ class LocalRuntime(
         tmpDir.mkdirs()
         val marker = File(rootfsDir, ".oc_pocket_rootfs")
         if (marker.exists() && marker.readText().trim() == ROOTFS_VERSION) {
+            startupProgress = 0.72
             log("prepare: rootfs 已就绪，跳过解压 (${rootfsDir.absolutePath})")
             return
         }
+        startupProgress = 0.02
         log("prepare: 开始解压 Ubuntu rootfs（首次启动需要 1–3 分钟）")
         if (rootfsDir.exists()) {
             log("prepare: 清理旧 rootfs")
@@ -695,15 +701,35 @@ class LocalRuntime(
         rootfsDir.mkdirs()
         val archive = File(baseDir, "rootfs.tar.gz")
         val copyStart = System.currentTimeMillis()
-        context.assets.open(ASSET_PATH).use { input ->
-            FileOutputStream(archive).use { output -> input.copyTo(output, 1 shl 20) }
+        val copyTotal = try {
+            context.assets.openFd(ASSET_PATH).use { it.length }
+        } catch (_: Throwable) {
+            0L
         }
+        var copied = 0L
+        context.assets.open(ASSET_PATH).use { input ->
+            FileOutputStream(archive).use { output ->
+                val buffer = ByteArray(1 shl 20)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    output.write(buffer, 0, read)
+                    copied += read
+                    if (copyTotal > 0) {
+                        startupProgress = 0.02 + 0.14 * (copied.toDouble() / copyTotal).coerceIn(0.0, 1.0)
+                    }
+                }
+            }
+        }
+        startupProgress = 0.18
         log("prepare: 已复制资源 ${archive.length() / 1024 / 1024} MB -> ${archive.absolutePath} (${System.currentTimeMillis() - copyStart} ms)")
         log("prepare: 开始解压 tar.gz")
         var count = 0
         var lastReport = 0L
         val extractStart = System.currentTimeMillis()
-        GzipCompressorInputStream(BufferedInputStream(FileInputStream(archive), 1 shl 20)).use { gz ->
+        val compressed = CountingInputStream(BufferedInputStream(FileInputStream(archive), 1 shl 20))
+        val archiveBytes = archive.length().coerceAtLeast(1L)
+        GzipCompressorInputStream(compressed).use { gz ->
             TarArchiveInputStream(gz).use { tar ->
                 var entry: TarArchiveEntry? = tar.nextEntry
                 val rootPath = rootfsDir.canonicalPath + File.separator
@@ -741,6 +767,10 @@ class LocalRuntime(
                         }
                         count++
                         extractedCount = count
+                        if ((count and 0x3F) == 0) {
+                            val fraction = (compressed.count.toDouble() / archiveBytes).coerceIn(0.0, 1.0)
+                            startupProgress = 0.18 + 0.50 * fraction
+                        }
                         val now = System.currentTimeMillis()
                         if (now - lastReport > 4000) {
                             lastReport = now
@@ -760,6 +790,7 @@ class LocalRuntime(
         File(rootfsDir, "proc").mkdirs()
         File(rootfsDir, "sys").mkdirs()
         marker.writeText(ROOTFS_VERSION)
+        startupProgress = 0.70
         phase = "extracting"
         log("prepare: rootfs 解压完成, $count 项, 耗时 ${(System.currentTimeMillis() - extractStart) / 1000}s")
     }
@@ -797,6 +828,7 @@ class LocalRuntime(
             log("launch: aborted because stopping=true")
             return
         }
+        startupProgress = 0.78
         phase = "starting"
         message = "正在启动 OpenCode 服务"
         val rootfs = rootfsDir.absolutePath
@@ -853,6 +885,7 @@ class LocalRuntime(
                     break
                 }
                 healthChecks++
+                startupProgress = (0.78 + 0.14 * (1 - exp(-healthChecks / 5.0))).coerceAtMost(0.95)
                 val checkStart = System.currentTimeMillis()
                 val ok = checkHealth()
                 val elapsed = System.currentTimeMillis() - checkStart
@@ -874,6 +907,7 @@ class LocalRuntime(
                 return@Thread
             }
             if (healthy) {
+                startupProgress = 1.0
                 phase = "ready"
                 message = "OpenCode 已就绪"
                 error = null

@@ -24,6 +24,7 @@ class ServerState {
     this.password = '',
     this.logs = const [],
     this.localAvailable = true,
+    this.progress = 0,
   });
 
   final bool ready;
@@ -38,6 +39,7 @@ class ServerState {
   final String password;
   final List<String> logs;
   final bool localAvailable;
+  final double progress;
 
   ServerState copyWith({
     bool? ready,
@@ -54,6 +56,7 @@ class ServerState {
     String? password,
     List<String>? logs,
     bool? localAvailable,
+    double? progress,
   }) =>
       ServerState(
         ready: ready ?? this.ready,
@@ -68,6 +71,7 @@ class ServerState {
         password: password ?? this.password,
         logs: logs ?? this.logs,
         localAvailable: localAvailable ?? this.localAvailable,
+        progress: progress ?? this.progress,
       );
 }
 
@@ -131,8 +135,13 @@ class ServerController extends Notifier<ServerState> {
     try {
       final raw = await _bridge.status();
       final phase = raw['phase']?.toString() ?? 'idle';
+      final progress = (raw['progress'] as num?)?.toDouble();
       if (phase != 'ready' && phase != 'failed' && phase != 'stopped') {
-        state = state.copyWith(phase: phase, message: raw['message']?.toString() ?? '');
+        state = state.copyWith(
+          phase: phase,
+          message: raw['message']?.toString() ?? '',
+          progress: progress,
+        );
       }
       if (phase == 'ready') {
         final url = 'http://127.0.0.1:${raw['port'] ?? 4097}';
@@ -153,6 +162,7 @@ class ServerController extends Notifier<ServerState> {
       clearApi: true,
       ready: false,
       logs: const [],
+      progress: 0,
     );
     await _attachLogs();
     try {
@@ -176,6 +186,7 @@ class ServerController extends Notifier<ServerState> {
       final raw = await _bridge.status();
       final phase = raw['phase']?.toString() ?? 'idle';
       final message = raw['message']?.toString() ?? '';
+      final progress = (raw['progress'] as num?)?.toDouble();
       if (phase != state.phase || message != state.message) {
         ocLog('server', 'pollLocal phase=$phase message=$message');
       }
@@ -194,9 +205,9 @@ class ServerController extends Notifier<ServerState> {
           error: raw['error']?.toString() ?? 'Local runtime failed to start',
         );
       } else if (phase == 'stopped' && state.phase != 'stopped') {
-        state = state.copyWith(phase: phase, message: message);
+        state = state.copyWith(phase: phase, message: message, progress: progress);
       } else {
-        state = state.copyWith(phase: phase, message: message);
+        state = state.copyWith(phase: phase, message: message, progress: progress);
       }
     } catch (e) {
       _poll?.cancel();
@@ -221,12 +232,14 @@ class ServerController extends Notifier<ServerState> {
     }
     if (_connectingRemote) return;
     _connectingRemote = true;
+    final targetMode = mode ?? ServerMode.remote;
     state = state.copyWith(
       loading: true,
-      mode: mode ?? ServerMode.remote,
+      mode: targetMode,
       remoteUrl: url,
       password: password,
       clearError: true,
+      progress: targetMode == ServerMode.remote ? 0 : state.progress,
     );
     ocLog('server', 'connectRemote url=$url mode=${(mode ?? ServerMode.remote).name} hasPassword=${password.isNotEmpty}');
     final api = OcApi(base: uri, password: password);
@@ -246,6 +259,7 @@ class ServerController extends Notifier<ServerState> {
         version: health['version']?.toString(),
         message: mode == ServerMode.local ? 'Local Ubuntu container' : 'Connected',
         clearError: true,
+        progress: 1,
       );
       if (persist) {
         final prefs = await SharedPreferences.getInstance();
@@ -281,7 +295,7 @@ class ServerController extends Notifier<ServerState> {
         await _bridge.stop();
       } catch (_) {}
     }
-    state = state.copyWith(ready: false, phase: 'idle', clearApi: true, message: '', version: null);
+    state = state.copyWith(ready: false, phase: 'idle', clearApi: true, message: '', version: null, progress: 0);
   }
 
   Future<void> stopLocal() async {
@@ -290,7 +304,7 @@ class ServerController extends Notifier<ServerState> {
     } catch (_) {}
     _poll?.cancel();
     state.api?.close();
-    state = state.copyWith(ready: false, phase: 'stopped', clearApi: true, message: 'Local container stopped');
+    state = state.copyWith(ready: false, phase: 'stopped', clearApi: true, message: 'Local container stopped', progress: 0);
   }
 
   Future<void> retryLocal() => connectLocal();

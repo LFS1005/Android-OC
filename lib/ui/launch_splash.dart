@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show PathMetric;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../theme/app_theme.dart';
 import 'launch_splash_paths.dart';
@@ -12,9 +13,10 @@ import 'launch_splash_paths.dart';
 /// cool-white solid wordmark, then a hairline rule and "FOR ANDROID" fade in.
 /// The finished mark stays clean with no sheen, pulsing or extra static tail.
 class LaunchSplash extends StatefulWidget {
-  const LaunchSplash({super.key, required this.onCompleted});
+  const LaunchSplash({super.key, required this.progress});
 
-  final VoidCallback onCompleted;
+  /// Startup progress in 0..1. The animation speed follows this value.
+  final double progress;
 
   @override
   State<LaunchSplash> createState() => _LaunchSplashState();
@@ -22,28 +24,35 @@ class LaunchSplash extends StatefulWidget {
 
 class _LaunchSplashState extends State<LaunchSplash>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  bool _notified = false;
+  static const _baseDurationSeconds = 5.2;
+
+  late final Ticker _ticker;
+  final ValueNotifier<double> _value = ValueNotifier<double>(0);
+  Duration _lastElapsed = Duration.zero;
 
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 5200),
-    )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && !_notified) {
-          _notified = true;
-          widget.onCompleted();
-        }
-      });
-    _controller.forward();
+    _ticker = createTicker(_tick)..start();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _ticker.dispose();
+    _value.dispose();
     super.dispose();
+  }
+
+  void _tick(Duration elapsed) {
+    final dt = (elapsed - _lastElapsed).inMicroseconds / 1000000.0;
+    _lastElapsed = elapsed;
+    if (dt <= 0 || _value.value >= 1) return;
+    final progress = widget.progress.clamp(0.0, 1.0).toDouble();
+    // Slow while startup is still early, speed up as progress advances.
+    final speed = 0.4 + 1.8 * progress;
+    final next = (_value.value + dt * speed / _baseDurationSeconds).clamp(0.0, 1.0);
+    _value.value = next;
+    if (next >= 1) _ticker.stop();
   }
 
   @override
@@ -54,7 +63,7 @@ class _LaunchSplashState extends State<LaunchSplash>
         child: RepaintBoundary(
           child: CustomPaint(
             painter: _LaunchSplashPainter(
-              animation: _controller,
+              animation: _value,
               accent: OcColors.accent,
             ),
           ),
@@ -130,7 +139,7 @@ class _LaunchSplashPainter extends CustomPainter {
   _LaunchSplashPainter({required this.animation, required this.accent})
       : super(repaint: animation);
 
-  final Animation<double> animation;
+  final ValueListenable<double> animation;
   final Color accent;
 
   final Paint _strokePaint = Paint()

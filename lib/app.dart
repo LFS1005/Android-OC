@@ -86,7 +86,6 @@ class RootGate extends ConsumerStatefulWidget {
 
 class _RootGateState extends ConsumerState<RootGate> {
   _LaunchStage _stage = _LaunchStage.checking;
-  bool _animationDone = false;
   bool _ensureRequested = false;
 
   @override
@@ -113,10 +112,7 @@ class _RootGateState extends ConsumerState<RootGate> {
     } catch (_) {}
     if (!mounted) return;
     if (hasExisting) {
-      setState(() {
-        _stage = _LaunchStage.splash;
-        _animationDone = false;
-      });
+      setState(() => _stage = _LaunchStage.splash);
       _ensureServer();
     } else if (!permissionsDone) {
       setState(() => _stage = _LaunchStage.permissions);
@@ -154,15 +150,7 @@ class _RootGateState extends ConsumerState<RootGate> {
 
   void _beginSplash() {
     if (!mounted || _stage == _LaunchStage.splash) return;
-    setState(() {
-      _stage = _LaunchStage.splash;
-      _animationDone = false;
-    });
-  }
-
-  void _onSplashDone() {
-    if (!mounted) return;
-    setState(() => _animationDone = true);
+    setState(() => _stage = _LaunchStage.splash);
   }
 
   @override
@@ -195,11 +183,11 @@ class _RootGateState extends ConsumerState<RootGate> {
       return const ConnectPage();
     }
 
-    if (server.ready && _animationDone) return const SessionsPage();
+    if (server.ready) return const SessionsPage();
 
-    if (_animationDone && !server.loading && !server.ready && server.error != null) {
+    if (!server.loading && !server.ready && server.error != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _stage == _LaunchStage.splash && _animationDone) {
+        if (mounted && _stage == _LaunchStage.splash) {
           final current = ref.read(serverProvider);
           if (!current.loading && !current.ready && current.error != null) {
             setState(() => _stage = _LaunchStage.guide);
@@ -208,6 +196,6 @@ class _RootGateState extends ConsumerState<RootGate> {
       });
     }
 
-    return LaunchSplash(onCompleted: _onSplashDone);
+    return LaunchSplash(progress: server.progress);
   }
 }
