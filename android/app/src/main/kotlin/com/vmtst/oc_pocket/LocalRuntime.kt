@@ -19,6 +19,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.file.Files
@@ -200,6 +201,47 @@ class LocalRuntime(
     }
 
     fun backupRootfsUri(uri: Uri, opencodeVersion: String, done: (String?) -> Unit) {
+        runBackup(
+            opencodeVersion = opencodeVersion,
+            done = done,
+            cleanup = {
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
+            },
+            label = "uri=$uri",
+        ) { version ->
+            val raw = context.contentResolver.openOutputStream(uri, "wt") ?: error("open_failed")
+            BufferedOutputStream(raw, 1 shl 20).use { output -> writeBackupImage(output, version) }
+        }
+    }
+
+    fun backupRootfsRemote(
+        config: RemoteBackupConfig,
+        name: String,
+        opencodeVersion: String,
+        done: (String?) -> Unit,
+    ) {
+        runBackup(
+            opencodeVersion = opencodeVersion,
+            done = done,
+            cleanup = {},
+            label = "remote:${config.protocol}://${config.host}/${config.normalizedPath}/$name",
+        ) { version ->
+            RemoteBackupStore.upload(config, name) { raw ->
+                BufferedOutputStream(raw, 1 shl 20).use { output -> writeBackupImage(output, version) }
+            }
+        }
+    }
+
+    private fun runBackup(
+        opencodeVersion: String,
+        done: (String?) -> Unit,
+        cleanup: () -> Unit,
+        label: String,
+        write: (String) -> Unit,
+    ) {
         if (restoring || backingUp) {
             done("busy")
             return
@@ -217,77 +259,82 @@ class LocalRuntime(
         emitBackup(mapOf("stage" to "backup", "done" to 0, "total" to 1))
         worker.execute {
             try {
-                val runtimeVersion = try {
-                    marker.readText().trim().ifEmpty { "oc-pocket-rootfs-v1" }
-                } catch (_: Throwable) {
-                    "oc-pocket-rootfs-v1"
-                }
-                val meta = JSONObject()
-                    .put("format", "oc-pocket-rootfs")
-                    .put("version", 1)
-                    .put("runtimeVersion", runtimeVersion)
-                    .apply {
-                        if (opencodeVersion.isNotBlank()) put("opencodeVersion", opencodeVersion)
-                        put("createdAt", System.currentTimeMillis())
-                    }
-                    .toString()
-                    .toByteArray(Charsets.UTF_8)
-                val entries = ArrayList<BackupEntry>()
-                collectBackupEntries(rootfsDir, "", entries)
-                val total = entries.size + 1
-                val raw = context.contentResolver.openOutputStream(uri, "wt") ?: error("open_failed")
-                BufferedOutputStream(raw, 1 shl 20).use { output ->
-                    TarArchiveOutputStream(output).use { tar ->
-                        tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
-                        tar.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
-                        tar.setAddPaxHeadersForNonAsciiNames(true)
-                        val created = System.currentTimeMillis()
-                        val metaEntry = TarArchiveEntry(".oc-pocket-backup.json", TarConstants.LF_NORMAL)
-                        metaEntry.setMode(0x1A4)
-                        metaEntry.setSize(meta.size.toLong())
-                        metaEntry.setModTime(Date(created))
-                        tar.putArchiveEntry(metaEntry)
-                        tar.write(meta)
-                        tar.closeArchiveEntry()
-                        var written = 1
-                        emitBackup(mapOf("stage" to "backup", "done" to written, "total" to total))
-                        for (item in entries) {
-                            val entry = when (item.kind) {
-                                '5' -> TarArchiveEntry(item.name, TarConstants.LF_DIR)
-                                '2' -> TarArchiveEntry(item.name, TarConstants.LF_SYMLINK)
-                                else -> TarArchiveEntry(item.name, TarConstants.LF_NORMAL)
-                            }
-                            entry.setMode(item.mode)
-                            entry.setModTime(Date(item.modifiedSec * 1000L))
-                            if (item.kind == '2') entry.setLinkName(item.linkTarget ?: "")
-                            if (item.kind == '0') entry.setSize(item.size)
-                            tar.putArchiveEntry(entry)
-                            if (item.kind == '0') {
-                                item.file.inputStream().use { input -> input.copyTo(tar, 1 shl 18) }
-                            }
-                            tar.closeArchiveEntry()
-                            written++
-                            if (written % 64 == 0 || written == total) {
-                                emitBackup(mapOf("stage" to "backup", "done" to written, "total" to total))
-                            }
-                        }
-                        tar.finish()
-                    }
-                }
+                write(opencodeVersion)
                 backingUp = false
-                log("backupRootfsUri: wrote $total entries to $uri")
+                log("backupRootfs: wrote image to $label")
                 done(null)
             } catch (t: Throwable) {
-                log("backupRootfsUri failed: ${t.javaClass.name}: ${t.message}")
+                log("backupRootfs failed: ${t.javaClass.name}: ${t.message}")
                 backingUp = false
                 try {
-                    context.contentResolver.delete(uri, null, null)
+                    cleanup()
                 } catch (_: Throwable) {
                 }
-                val code = if (t.message == "open_failed") "open_failed" else "backup_failed"
+                val code = when (t) {
+                    is RemoteStoreException -> t.code
+                    else -> if (t.message == "open_failed") "open_failed" else "backup_failed"
+                }
                 emitBackup(mapOf("stage" to "failed", "done" to 0, "total" to 0))
                 done(code)
             }
+        }
+    }
+
+    private fun writeBackupImage(output: OutputStream, opencodeVersion: String) {
+        val marker = File(rootfsDir, ".oc_pocket_rootfs")
+        val runtimeVersion = try {
+            marker.readText().trim().ifEmpty { "oc-pocket-rootfs-v1" }
+        } catch (_: Throwable) {
+            "oc-pocket-rootfs-v1"
+        }
+        val meta = JSONObject()
+            .put("format", "oc-pocket-rootfs")
+            .put("version", 1)
+            .put("runtimeVersion", runtimeVersion)
+            .apply {
+                if (opencodeVersion.isNotBlank()) put("opencodeVersion", opencodeVersion)
+                put("createdAt", System.currentTimeMillis())
+            }
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+        val entries = ArrayList<BackupEntry>()
+        collectBackupEntries(rootfsDir, "", entries)
+        val total = entries.size + 1
+        TarArchiveOutputStream(output).use { tar ->
+            tar.setLongFileMode(TarArchiveOutputStream.LONGFILE_POSIX)
+            tar.setBigNumberMode(TarArchiveOutputStream.BIGNUMBER_POSIX)
+            tar.setAddPaxHeadersForNonAsciiNames(true)
+            val created = System.currentTimeMillis()
+            val metaEntry = TarArchiveEntry(".oc-pocket-backup.json", TarConstants.LF_NORMAL)
+            metaEntry.setMode(0x1A4)
+            metaEntry.setSize(meta.size.toLong())
+            metaEntry.setModTime(Date(created))
+            tar.putArchiveEntry(metaEntry)
+            tar.write(meta)
+            tar.closeArchiveEntry()
+            var written = 1
+            emitBackup(mapOf("stage" to "backup", "done" to written, "total" to total))
+            for (item in entries) {
+                val entry = when (item.kind) {
+                    '5' -> TarArchiveEntry(item.name, TarConstants.LF_DIR)
+                    '2' -> TarArchiveEntry(item.name, TarConstants.LF_SYMLINK)
+                    else -> TarArchiveEntry(item.name, TarConstants.LF_NORMAL)
+                }
+                entry.setMode(item.mode)
+                entry.setModTime(Date(item.modifiedSec * 1000L))
+                if (item.kind == '2') entry.setLinkName(item.linkTarget ?: "")
+                if (item.kind == '0') entry.setSize(item.size)
+                tar.putArchiveEntry(entry)
+                if (item.kind == '0') {
+                    item.file.inputStream().use { input -> input.copyTo(tar, 1 shl 18) }
+                }
+                tar.closeArchiveEntry()
+                written++
+                if (written % 64 == 0 || written == total) {
+                    emitBackup(mapOf("stage" to "backup", "done" to written, "total" to total))
+                }
+            }
+            tar.finish()
         }
     }
 
@@ -354,6 +401,49 @@ class LocalRuntime(
     )
 
     fun restoreRootfsUri(uri: Uri, done: (String?) -> Unit) {
+        runRestore(done) { onTotal, consume ->
+            var total = 0L
+            try {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        if (index >= 0 && !cursor.isNull(index)) total = maxOf(0L, cursor.getLong(index))
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+            onTotal(total)
+            val raw = context.contentResolver.openInputStream(uri) ?: error("open_failed")
+            consume(raw)
+        }
+    }
+
+    fun restoreRootfsRemote(config: RemoteBackupConfig, name: String, done: (String?) -> Unit) {
+        runRestore(done) { onTotal, consume ->
+            RemoteBackupStore.download(config, name) { input, size ->
+                onTotal(size)
+                consume(input)
+            }
+        }
+    }
+
+    fun listRemoteBackups(config: RemoteBackupConfig, done: (List<Map<String, Any>>?, String?, String?) -> Unit) {
+        Thread({
+            try {
+                val files = RemoteBackupStore.list(config).map { it.toMap() }
+                done(files, null, null)
+            } catch (t: Throwable) {
+                log("listRemoteBackups failed: ${t.javaClass.name}: ${t.message}")
+                val code = if (t is RemoteStoreException) t.code else "remote_failed"
+                done(null, code, t.message)
+            }
+        }, "oc-remote-list").start()
+    }
+
+    private fun runRestore(
+        done: (String?) -> Unit,
+        read: (onTotal: (Long) -> Unit, consume: (InputStream) -> Unit) -> Unit,
+    ) {
         if (restoring || backingUp) {
             done("busy")
             return
@@ -375,69 +465,64 @@ class LocalRuntime(
                 deleteRecursively(staging)
                 if (!staging.mkdirs() && !staging.isDirectory) error("staging_failed")
                 var total = 0L
-                try {
-                    context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val index = cursor.getColumnIndex(OpenableColumns.SIZE)
-                            if (index >= 0 && !cursor.isNull(index)) total = maxOf(0L, cursor.getLong(index))
-                        }
-                    }
-                } catch (_: Throwable) {
-                }
                 var count = 0
                 var lastReport = 0L
-                val raw = context.contentResolver.openInputStream(uri) ?: error("open_failed")
-                val counting = CountingInputStream(BufferedInputStream(raw, 1 shl 20))
-                counting.use { input ->
-                    TarArchiveInputStream(input).use { tar ->
-                        var entry: TarArchiveEntry? = tar.nextEntry
-                        val stagingRoot = staging.canonicalPath + File.separator
-                        while (entry != null) {
-                            val name = entry.name.trimStart('/')
-                            if (name.isNotEmpty()) {
-                                val out = File(staging, name)
-                                if (!out.canonicalPath.startsWith(stagingRoot) && out.canonicalPath != staging.canonicalPath) {
-                                    throw SecurityException("invalid path: ${entry.name}")
-                                }
-                                when {
-                                    entry.isDirectory -> {
-                                        if (!out.exists() && !out.mkdirs()) error("mkdir_failed")
-                                    }
-                                    entry.isSymbolicLink -> {
-                                        out.parentFile?.mkdirs()
-                                        try {
-                                            Files.deleteIfExists(out.toPath())
-                                        } catch (_: Throwable) {
+                read(
+                    { size -> total = maxOf(0L, size) },
+                    { raw ->
+                        val counting = CountingInputStream(BufferedInputStream(raw, 1 shl 20))
+                        counting.use { input ->
+                            TarArchiveInputStream(input).use { tar ->
+                                var entry: TarArchiveEntry? = tar.nextEntry
+                                val stagingRoot = staging.canonicalPath + File.separator
+                                while (entry != null) {
+                                    val name = entry.name.trimStart('/')
+                                    if (name.isNotEmpty()) {
+                                        val out = File(staging, name)
+                                        if (!out.canonicalPath.startsWith(stagingRoot) && out.canonicalPath != staging.canonicalPath) {
+                                            throw SecurityException("invalid path: ${entry.name}")
                                         }
-                                        Files.createSymbolicLink(out.toPath(), Paths.get(entry.linkName))
-                                    }
-                                    entry.isLink -> {
-                                        out.parentFile?.mkdirs()
-                                        val src = File(staging, entry.linkName.trimStart('/'))
-                                        if (!src.canonicalPath.startsWith(stagingRoot)) throw SecurityException("invalid link")
-                                        try {
-                                            if (src.exists()) Files.createLink(out.toPath(), src.toPath())
-                                        } catch (_: Throwable) {
-                                            if (src.exists()) src.copyTo(out, overwrite = true)
+                                        when {
+                                            entry.isDirectory -> {
+                                                if (!out.exists() && !out.mkdirs()) error("mkdir_failed")
+                                            }
+                                            entry.isSymbolicLink -> {
+                                                out.parentFile?.mkdirs()
+                                                try {
+                                                    Files.deleteIfExists(out.toPath())
+                                                } catch (_: Throwable) {
+                                                }
+                                                Files.createSymbolicLink(out.toPath(), Paths.get(entry.linkName))
+                                            }
+                                            entry.isLink -> {
+                                                out.parentFile?.mkdirs()
+                                                val src = File(staging, entry.linkName.trimStart('/'))
+                                                if (!src.canonicalPath.startsWith(stagingRoot)) throw SecurityException("invalid link")
+                                                try {
+                                                    if (src.exists()) Files.createLink(out.toPath(), src.toPath())
+                                                } catch (_: Throwable) {
+                                                    if (src.exists()) src.copyTo(out, overwrite = true)
+                                                }
+                                            }
+                                            entry.isFile -> {
+                                                out.parentFile?.mkdirs()
+                                                FileOutputStream(out).use { fos -> tar.copyTo(fos, 1 shl 18) }
+                                                applyMode(out, entry.mode)
+                                            }
                                         }
+                                        count++
                                     }
-                                    entry.isFile -> {
-                                        out.parentFile?.mkdirs()
-                                        FileOutputStream(out).use { fos -> tar.copyTo(fos, 1 shl 18) }
-                                        applyMode(out, entry.mode)
+                                    val now = counting.count
+                                    if (now - lastReport >= 512 * 1024) {
+                                        lastReport = now
+                                        emitBackup(mapOf("stage" to "extract", "done" to now, "total" to total, "entries" to count))
                                     }
+                                    entry = tar.nextEntry
                                 }
-                                count++
                             }
-                            val now = counting.count
-                            if (now - lastReport >= 512 * 1024) {
-                                lastReport = now
-                                emitBackup(mapOf("stage" to "extract", "done" to now, "total" to total, "entries" to count))
-                            }
-                            entry = tar.nextEntry
                         }
-                    }
-                }
+                    },
+                )
                 val metaFile = File(staging, ".oc-pocket-backup.json")
                 check(metaFile.isFile) { "missing_metadata" }
                 val meta = JSONObject(metaFile.readText())
@@ -470,10 +555,10 @@ class LocalRuntime(
                 message = "rootfs 已还原"
                 restoring = false
                 emitBackup(mapOf("stage" to "done", "done" to total, "total" to total))
-                log("restoreRootfsUri: restored rootfs, entries=$count")
+                log("restoreRootfs: restored rootfs, entries=$count")
                 done(null)
             } catch (t: Throwable) {
-                log("restoreRootfsUri failed: ${t.javaClass.name}: ${t.message}")
+                log("restoreRootfs failed: ${t.javaClass.name}: ${t.message}")
                 try {
                     deleteRecursively(staging)
                 } catch (_: Throwable) {
@@ -485,9 +570,12 @@ class LocalRuntime(
                     }
                 }
                 restoring = false
-                val code = when (val m = t.message) {
-                    "missing_metadata", "unsupported_format", "missing_version", "missing_root", "missing_opencode", "open_failed" -> m
-                    else -> "restore_failed"
+                val code = when (t) {
+                    is RemoteStoreException -> t.code
+                    else -> when (t.message) {
+                        "missing_metadata", "unsupported_format", "missing_version", "missing_root", "missing_opencode", "open_failed" -> t.message
+                        else -> "restore_failed"
+                    }
                 }
                 emitBackup(mapOf("stage" to "failed", "done" to 0L, "total" to 0L))
                 done(code)

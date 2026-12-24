@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import 'backup_bridge.dart';
+
 class LocalRuntimeBridge {
   static const _methods = MethodChannel('oc_pocket/runtime');
   static const _events = EventChannel('oc_pocket/runtime_logs');
@@ -21,6 +23,29 @@ class LocalRuntimeBridge {
 
   Future<void> backupRootfsUri(String uri, {String opencodeVersion = ''}) =>
       _methods.invokeMethod<void>('backupRootfs', {'uri': uri, 'opencodeVersion': opencodeVersion});
+
+  Future<void> backupRootfsRemote(
+    RemoteBackupConfig config,
+    String name, {
+    String opencodeVersion = '',
+  }) =>
+      _methods.invokeMethod<void>('backupRootfsRemote', {
+        'config': config.toMap(),
+        'name': name,
+        'opencodeVersion': opencodeVersion,
+      });
+
+  Future<void> restoreRootfsRemote(RemoteBackupConfig config, String name) =>
+      _methods.invokeMethod<void>('restoreRootfsRemote', {'config': config.toMap(), 'name': name});
+
+  Future<List<RemoteBackupFile>> listRemoteBackups(RemoteBackupConfig config) async {
+    final raw = await _methods.invokeMethod<List>('listRemoteBackups', {'config': config.toMap()});
+    return (raw ?? const [])
+        .whereType<Map>()
+        .map((item) => RemoteBackupFile.fromMap(item.cast<String, dynamic>()))
+        .where((item) => item.name.isNotEmpty)
+        .toList();
+  }
 
   Stream<String> logs() => _events.receiveBroadcastStream().map((e) => '$e');
 

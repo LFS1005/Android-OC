@@ -8,6 +8,7 @@ import android.util.Log
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
@@ -152,6 +153,52 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    "restoreRootfsRemote" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val name = args?.get("name")?.toString()?.trim() ?: ""
+                        if (name.isEmpty()) {
+                            result.error("remote_config", "Remote file name is missing", null)
+                        } else {
+                            val config = parseRemoteConfig(call, result)
+                            if (config != null) {
+                                rt.restoreRootfsRemote(config, name) { code ->
+                                    mainHandler.post {
+                                        if (code == null) result.success(null)
+                                        else result.error(code, code, null)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "backupRootfsRemote" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val name = args?.get("name")?.toString()?.trim() ?: ""
+                        val version = args?.get("opencodeVersion")?.toString() ?: ""
+                        if (name.isEmpty()) {
+                            result.error("remote_config", "Remote file name is missing", null)
+                        } else {
+                            val config = parseRemoteConfig(call, result)
+                            if (config != null) {
+                                rt.backupRootfsRemote(config, name, version) { code ->
+                                    mainHandler.post {
+                                        if (code == null) result.success(null)
+                                        else result.error(code, code, null)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "listRemoteBackups" -> {
+                        val config = parseRemoteConfig(call, result)
+                        if (config != null) {
+                            rt.listRemoteBackups(config) { files, code, detail ->
+                                mainHandler.post {
+                                    if (code == null && files != null) result.success(files)
+                                    else result.error(code ?: "remote_failed", detail ?: code ?: "remote_failed", null)
+                                }
+                            }
+                        }
+                    }
                     "exec" -> {
                         val command = call.arguments?.toString() ?: ""
                         rt.exec(command)
@@ -178,6 +225,16 @@ class MainActivity : FlutterActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         access?.onRequestPermissionsResult(requestCode, grantResults)
+    }
+
+    private fun parseRemoteConfig(call: MethodCall, result: MethodChannel.Result): RemoteBackupConfig? {
+        val args = call.arguments as? Map<*, *>
+        return try {
+            RemoteBackupConfig.fromMap(args?.get("config"))
+        } catch (e: RemoteStoreException) {
+            result.error(e.code, e.detail ?: e.code, null)
+            null
+        }
     }
 
     override fun onDestroy() {

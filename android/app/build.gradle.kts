@@ -53,6 +53,7 @@ kotlin {
 
 dependencies {
     implementation("org.apache.commons:commons-compress:1.27.1")
+    implementation("commons-net:commons-net:3.11.1")
 }
 
 flutter {
