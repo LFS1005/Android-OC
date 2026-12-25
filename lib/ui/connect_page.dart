@@ -163,7 +163,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                             ? null
                             : () => runRestoreFlow(context, ref, autoStart: true),
                         icon: const Icon(Icons.settings_backup_restore_rounded, size: 18),
-                        label: Text(context.tr('从img还原')),
+                        label: Text(context.tr('还原容器')),
                       ),
                     ),
                     if (backup.busy) ...[

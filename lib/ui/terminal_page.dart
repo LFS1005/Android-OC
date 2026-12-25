@@ -49,6 +49,10 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
   bool _ready = false;
   bool _starting = false;
   bool _running = false;
+  double _fontSize = 13;
+  final Map<int, Offset> _touchPoints = {};
+  double _pinchStartDistance = 0;
+  double _pinchStartFontSize = 13;
   String? _error;
   int? _exitCode;
 
@@ -61,7 +65,8 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     _decoder = const Utf8Decoder(allowMalformed: true)
         .startChunkedConversion(_TextSink((text) => _terminal.write(text)));
     _terminal.onOutput = (data) {
-      if (_running) _pty.write(data);
+      if (!_running) return;
+      _pty.write(data.replaceAll('\r\n', '\r').replaceAll('\n', '\r'));
     };
     _terminal.onResize = (cols, rows, _, _) {
       if (_running || _starting) _pty.resize(cols, rows);
@@ -167,6 +172,41 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
     }
   }
 
+  double _touchDistance() {
+    final points = _touchPoints.values.toList(growable: false);
+    if (points.length < 2) return 0;
+    return (points[0] - points[1]).distance;
+  }
+
+  void _onPointerDown(PointerDownEvent event) {
+    _touchPoints[event.pointer] = event.localPosition;
+    if (_touchPoints.length == 2) {
+      _pinchStartDistance = _touchDistance();
+      _pinchStartFontSize = _fontSize;
+    }
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    if (!_touchPoints.containsKey(event.pointer)) return;
+    _touchPoints[event.pointer] = event.localPosition;
+    if (_touchPoints.length != 2 || _pinchStartDistance <= 0) return;
+    final ratio = _touchDistance() / _pinchStartDistance;
+    final next = (_pinchStartFontSize * ratio).clamp(8.0, 26.0).toDouble();
+    if ((next - _fontSize).abs() >= 0.05) {
+      setState(() => _fontSize = next);
+    }
+  }
+
+  void _onPointerEnd(PointerEvent event) {
+    _touchPoints.remove(event.pointer);
+    if (_touchPoints.length < 2) {
+      _pinchStartDistance = 0;
+    } else if (_touchPoints.length == 2) {
+      _pinchStartDistance = _touchDistance();
+      _pinchStartFontSize = _fontSize;
+    }
+  }
+
   void _sendRaw(String data) {
     if (!_running) return;
     Feel.tick();
@@ -228,16 +268,23 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
       borderRadius: BorderRadius.circular(15),
       child: ColoredBox(
         color: const Color(0xFF080B12),
-        child: TerminalView(
-          _terminal,
-          controller: _controller,
-          focusNode: _focus,
-          autofocus: true,
-          theme: TerminalThemes.defaultTheme,
-          textStyle: const TerminalStyle(fontSize: 13, height: 1.28, fontFamily: 'JetBrainsMono'),
-          backgroundOpacity: 0,
-          padding: const EdgeInsets.fromLTRB(10, 8, 6, 10),
-          onTapUp: (_, _) => _focus.requestFocus(),
+        child: Listener(
+          onPointerDown: _onPointerDown,
+          onPointerMove: _onPointerMove,
+          onPointerUp: _onPointerEnd,
+          onPointerCancel: _onPointerEnd,
+          child: TerminalView(
+            _terminal,
+            controller: _controller,
+            focusNode: _focus,
+            autofocus: true,
+            keyboardType: TextInputType.multiline,
+            theme: TerminalThemes.defaultTheme,
+            textStyle: TerminalStyle(fontSize: _fontSize, height: 1.28, fontFamily: 'JetBrainsMono'),
+            backgroundOpacity: 0,
+            padding: const EdgeInsets.fromLTRB(10, 8, 6, 10),
+            onTapUp: (_, _) => _focus.requestFocus(),
+          ),
         ),
       ),
     );
@@ -278,6 +325,7 @@ class _TerminalPageState extends ConsumerState<TerminalPage> {
         child: Row(
           children: [
             _key('ESC', '\x1b'),
+            _key('ENTER', '\r'),
             _key('TAB', '\t'),
             _key('CTRL-C', '\x03'),
             _key('CTRL-D', '\x04'),

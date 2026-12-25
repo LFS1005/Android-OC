@@ -1,5 +1,6 @@
 package com.vmtst.oc_pocket
 
+import android.content.Context
 import android.util.Base64
 import android.util.Xml
 import org.apache.commons.net.ftp.FTP
@@ -9,7 +10,10 @@ import org.xmlpull.v1.XmlPullParser
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.File
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URI
 import java.net.URLEncoder
 import java.security.SecureRandom
@@ -25,6 +29,28 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 class RemoteStoreException(val code: String, val detail: String? = null) : Exception(detail ?: code)
+
+object BackupPaths {
+    const val DIR_NAME = "oc-pocket-backups"
+    const val REMOTE_PATH = "/oc-pocket-backups"
+    const val SPEEDTEST_NAME = ".andoc-speedtest"
+    const val SPEEDTEST_SIZE = 1024 * 1024
+
+    fun localDir(context: Context): File {
+        val base = context.getExternalFilesDir(null) ?: context.filesDir
+        return File(base, DIR_NAME).apply { mkdirs() }
+    }
+
+    fun list(context: Context): List<RemoteBackupFile> {
+        val dir = localDir(context)
+        val files = dir.listFiles() ?: return emptyList()
+        return files.asSequence()
+            .filter { it.isFile && it.name.lowercase(Locale.US).endsWith(".img") }
+            .map { RemoteBackupFile(it.name, it.length().coerceAtLeast(0L), it.lastModified()) }
+            .sortedWith(compareByDescending<RemoteBackupFile> { it.modified }.thenByDescending { it.name })
+            .toList()
+    }
+}
 
 data class RemoteBackupConfig(
     val protocol: String,
@@ -49,7 +75,7 @@ data class RemoteBackupConfig(
                 ?: map["port"]?.toString()?.trim()?.toIntOrNull()
                 ?: defaultPort
             val host = map["host"]?.toString()?.trim()?.trimEnd('/') ?: ""
-            val path = map["path"]?.toString()?.trim() ?: ""
+            val path = BackupPaths.REMOTE_PATH
             if (host.isEmpty()) throw RemoteStoreException("remote_config", "Missing server address")
             if (port !in 1..65535) throw RemoteStoreException("remote_config", "Invalid port")
             return RemoteBackupConfig(
@@ -228,6 +254,109 @@ object RemoteBackupStore {
             throw e
         } catch (e: Throwable) {
             throw RemoteStoreException("remote_failed", "${e.javaClass.simpleName}: ${e.message ?: "FTP failed"}")
+        } finally {
+            try {
+                if (client.isConnected) client.logout()
+            } catch (_: Throwable) {
+            }
+            try {
+                if (client.isConnected) client.disconnect()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun selectFastestEndpoint(endpoints: List<String>, username: String, password: String): Map<String, Any> {
+        val candidates = endpoints.mapNotNull { parseEndpoint(it) }.distinct()
+        if (candidates.isEmpty()) {
+            throw RemoteStoreException("no_endpoint", "No receive endpoint was provided")
+        }
+        val reachable = ArrayList<Pair<String, Int>>()
+        for (endpoint in candidates) {
+            if (probeEndpoint(endpoint.first, endpoint.second)) reachable.add(endpoint)
+        }
+        if (reachable.isEmpty()) {
+            throw RemoteStoreException("remote_unreachable", "No reachable receive endpoint")
+        }
+        if (reachable.size == 1) {
+            val selected = reachable.first()
+            return mapOf("host" to selected.first, "port" to selected.second, "bps" to 0L)
+        }
+        var best = reachable.first()
+        var bestSpeed = -1L
+        for (endpoint in reachable) {
+            val speed = try {
+                measureFtpSpeed(endpoint.first, endpoint.second, username, password)
+            } catch (_: Throwable) {
+                0L
+            }
+            if (speed > bestSpeed) {
+                bestSpeed = speed
+                best = endpoint
+            }
+        }
+        return mapOf("host" to best.first, "port" to best.second, "bps" to bestSpeed.coerceAtLeast(0L))
+    }
+
+    private fun parseEndpoint(raw: String): Pair<String, Int>? {
+        val value = raw.trim().removePrefix("ftp://").trimEnd('/')
+        if (value.isEmpty()) return null
+        if (value.startsWith("[")) {
+            val end = value.indexOf(']')
+            if (end <= 1) return null
+            val host = value.substring(1, end)
+            val port = value.substring(end + 1).removePrefix(":").toIntOrNull() ?: return null
+            return if (port in 1..65535) host to port else null
+        }
+        val index = value.lastIndexOf(':')
+        if (index <= 0) return null
+        val host = value.substring(0, index).trim()
+        val port = value.substring(index + 1).trim().toIntOrNull() ?: return null
+        return if (host.isNotEmpty() && port in 1..65535) host to port else null
+    }
+
+    private fun probeEndpoint(host: String, port: Int): Boolean {
+        return try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(host, port), 900)
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun measureFtpSpeed(host: String, port: Int, username: String, password: String): Long {
+        val client = FTPClient()
+        client.connectTimeout = 3_000
+        client.defaultTimeout = 6_000
+        try {
+            client.setDataTimeout(Duration.ofSeconds(6))
+        } catch (_: Throwable) {
+        }
+        try {
+            client.connect(host, port)
+            if (!client.login(username.ifBlank { "andoc" }, password)) return 0L
+            client.enterLocalPassiveMode()
+            if (!client.setFileType(FTP.BINARY_FILE_TYPE)) return 0L
+            enterFtpDir(client, BackupPaths.REMOTE_PATH)
+            val input = client.retrieveFileStream(BackupPaths.SPEEDTEST_NAME) ?: return 0L
+            var total = 0L
+            val started = System.nanoTime()
+            input.use { stream ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read <= 0) break
+                    total += read
+                }
+            }
+            val elapsedMs = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
+            try {
+                client.completePendingCommand()
+            } catch (_: Throwable) {
+            }
+            return if (total > 0L) total * 1000L / elapsedMs else 0L
         } finally {
             try {
                 if (client.isConnected) client.logout()

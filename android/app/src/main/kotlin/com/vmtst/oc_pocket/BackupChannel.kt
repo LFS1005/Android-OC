@@ -3,7 +3,11 @@ package com.vmtst.oc_pocket
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
+import android.provider.Settings
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -16,6 +20,8 @@ class BackupChannel(
     private val channel = MethodChannel(messenger, "oc_pocket/backup")
     private var pickResult: MethodChannel.Result? = null
     private var saveResult: MethodChannel.Result? = null
+    @Volatile private var receiveServer: BackupFtpServer? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     init {
         channel.setMethodCallHandler(this)
@@ -25,6 +31,13 @@ class BackupChannel(
         when (call.method) {
             "pickImage" -> pickImage(result)
             "pickSaveTarget" -> pickSaveTarget(call, result)
+            "startReceiveServer" -> startReceiveServer(result)
+            "stopReceiveServer" -> {
+                stopReceiveServer()
+                result.success(null)
+            }
+            "selectReceiveEndpoint" -> selectReceiveEndpoint(call, result)
+            "deviceInfo" -> result.success(deviceInfo())
             else -> result.notImplemented()
         }
     }
@@ -88,6 +101,73 @@ class BackupChannel(
         return true
     }
 
+    private fun deviceInfo(): Map<String, String> {
+        val resolver = activity.contentResolver
+        val deviceName = try {
+            Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME)
+        } catch (_: Throwable) {
+            null
+        }?.trim().orEmpty()
+        val device = deviceName.ifEmpty {
+            Build.MODEL.trim().ifEmpty { Build.DEVICE.trim().ifEmpty { "Android" } }
+        }
+        val androidId = try {
+            Settings.Secure.getString(resolver, Settings.Secure.ANDROID_ID) ?: ""
+        } catch (_: Throwable) {
+            ""
+        }
+        val suffix = androidId.trim().takeLast(4)
+        return mapOf(
+            "device" to device,
+            "androidIdSuffix" to suffix,
+        )
+    }
+
+    private fun startReceiveServer(result: MethodChannel.Result) {
+        Thread({
+            try {
+                stopReceiveServer()
+                val server = BackupFtpServer(BackupPaths.localDir(activity))
+                val port = server.start()
+                receiveServer = server
+                val payload = mapOf(
+                    "port" to port,
+                    "token" to server.token,
+                    "username" to server.username,
+                    "endpoints" to BackupFtpServer.endpoints(port),
+                )
+                mainHandler.post { result.success(payload) }
+            } catch (t: Throwable) {
+                mainHandler.post { result.error("receive_start_failed", t.message ?: t.javaClass.simpleName, null) }
+            }
+        }, "andoc-ftp-start").start()
+    }
+
+    private fun stopReceiveServer() {
+        try {
+            receiveServer?.stop()
+        } catch (_: Throwable) {
+        }
+        receiveServer = null
+    }
+
+    private fun selectReceiveEndpoint(call: MethodCall, result: MethodChannel.Result) {
+        val args = call.arguments as? Map<*, *>
+        val endpoints = (args?.get("endpoints") as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+        val username = args?.get("username")?.toString()?.ifBlank { "andoc" } ?: "andoc"
+        val password = args?.get("password")?.toString() ?: ""
+        Thread({
+            try {
+                val selected = RemoteBackupStore.selectFastestEndpoint(endpoints, username, password)
+                mainHandler.post { result.success(selected) }
+            } catch (e: RemoteStoreException) {
+                mainHandler.post { result.error(e.code, e.detail ?: e.code, null) }
+            } catch (t: Throwable) {
+                mainHandler.post { result.error("remote_failed", t.message ?: t.javaClass.simpleName, null) }
+            }
+        }, "andoc-ftp-select").start()
+    }
+
     private fun displayName(uri: Uri): String {
         var name = uri.lastPathSegment ?: "oc-pocket-linux.img"
         try {
@@ -103,6 +183,7 @@ class BackupChannel(
     }
 
     fun dispose() {
+        stopReceiveServer()
         channel.setMethodCallHandler(null)
         pickResult?.success(null)
         pickResult = null

@@ -204,6 +204,50 @@ class LocalRuntime(
         }
     }
 
+    fun listLocalBackups(): List<Map<String, Any>> = BackupPaths.list(context).map { it.toMap() }
+
+    fun backupRootfsLocal(name: String, opencodeVersion: String, done: (String?) -> Unit) {
+        if (!validBackupName(name)) {
+            done("invalid")
+            return
+        }
+        val dir = BackupPaths.localDir(context)
+        val target = File(dir, name)
+        runBackup(
+            opencodeVersion = opencodeVersion,
+            done = done,
+            cleanup = {
+                try {
+                    target.delete()
+                } catch (_: Throwable) {
+                }
+            },
+            label = "local:${target.absolutePath}",
+        ) { version ->
+            BufferedOutputStream(FileOutputStream(target), 1 shl 20).use { output -> writeBackupImage(output, version) }
+        }
+    }
+
+    fun restoreRootfsLocal(name: String, done: (String?) -> Unit) {
+        if (!validBackupName(name)) {
+            done("invalid")
+            return
+        }
+        val file = File(BackupPaths.localDir(context), name)
+        if (!file.isFile) {
+            done("local_not_found")
+            return
+        }
+        runRestore(done) { onTotal, consume ->
+            onTotal(file.length())
+            FileInputStream(file).use { input -> consume(input) }
+        }
+    }
+
+    private fun validBackupName(name: String): Boolean {
+        return name.isNotBlank() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')
+    }
+
     fun backupRootfsUri(uri: Uri, opencodeVersion: String, done: (String?) -> Unit) {
         runBackup(
             opencodeVersion = opencodeVersion,
@@ -577,7 +621,7 @@ class LocalRuntime(
                 val code = when (t) {
                     is RemoteStoreException -> t.code
                     else -> when (t.message) {
-                        "missing_metadata", "unsupported_format", "missing_version", "missing_root", "missing_opencode", "open_failed" -> t.message
+                        "missing_metadata", "unsupported_format", "missing_version", "missing_root", "missing_opencode", "open_failed", "local_not_found", "invalid" -> t.message
                         else -> "restore_failed"
                     }
                 }

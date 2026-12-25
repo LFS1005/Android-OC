@@ -2,10 +2,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/models.dart';
 import '../feel/feel.dart';
 import '../l10n/app_strings.dart';
+import '../state/appearance_state.dart';
 import '../theme/app_theme.dart';
 import 'dsh_ui_view.dart';
 import 'image_viewer.dart';
@@ -700,23 +702,51 @@ class _CachedAssistantPart {
   final Widget widget;
 }
 
-class _ThinkingPill extends StatefulWidget {
+class _ThinkingPill extends ConsumerStatefulWidget {
   const _ThinkingPill({super.key, required this.text, required this.active});
 
   final String text;
   final bool active;
 
   @override
-  State<_ThinkingPill> createState() => _ThinkingPillState();
+  ConsumerState<_ThinkingPill> createState() => _ThinkingPillState();
 }
 
-class _ThinkingPillState extends State<_ThinkingPill> {
+class _ThinkingPillState extends ConsumerState<_ThinkingPill> {
   bool _expanded = false;
+  bool _userCollapsed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _expanded = ref.read(appearanceProvider).autoExpandThinking;
+  }
 
   @override
   void didUpdateWidget(covariant _ThinkingPill oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.active && !widget.active) _expanded = false;
+    if (!oldWidget.active && widget.active) {
+      _expanded = ref.read(appearanceProvider).autoExpandThinking;
+      _userCollapsed = false;
+    } else if (oldWidget.active && !widget.active) {
+      _expanded = false;
+      _userCollapsed = false;
+    }
+  }
+
+  void _collapse() {
+    if (!_expanded) return;
+    setState(() {
+      _expanded = false;
+      _userCollapsed = true;
+    });
+  }
+
+  void _toggle() {
+    setState(() {
+      _expanded = !_expanded;
+      _userCollapsed = !_expanded;
+    });
   }
 
   static String _preview(String text) {
@@ -727,10 +757,21 @@ class _ThinkingPillState extends State<_ThinkingPill> {
 
   @override
   Widget build(BuildContext context) {
-    final open = widget.active || _expanded;
+    ref.listen<bool>(appearanceProvider.select((state) => state.autoExpandThinking), (previous, next) {
+      if (previous == next || !widget.active) return;
+      setState(() {
+        if (next) {
+          if (!_userCollapsed) _expanded = true;
+        } else {
+          _expanded = false;
+          _userCollapsed = false;
+        }
+      });
+    });
+    final open = _expanded;
     final preview = open ? '' : _preview(widget.text);
     final header = _StreamFrame(
-      onTap: () => setState(() => _expanded = !_expanded),
+      onTap: _toggle,
       child: Row(
         children: [
           _Lead(
@@ -781,7 +822,7 @@ class _ThinkingPillState extends State<_ThinkingPill> {
                   child: _StreamThread(
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: widget.active ? null : () => setState(() => _expanded = false),
+                      onTap: _collapse,
                       child: RichMarkdown(
                         widget.text.trim(),
                         streaming: widget.active,

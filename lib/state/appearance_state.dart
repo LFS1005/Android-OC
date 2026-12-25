@@ -26,6 +26,7 @@ class AppearanceState {
     this.backgroundBlurSigma = 14,
     this.glassTransparency = 0.20,
     this.glassHighlight = 0.42,
+    this.autoExpandThinking = true,
   });
 
   final Color accent;
@@ -34,6 +35,7 @@ class AppearanceState {
   final double backgroundBlurSigma;
   final double glassTransparency;
   final double glassHighlight;
+  final bool autoExpandThinking;
 
   bool get hasBackground => backgroundBytes != null;
 
@@ -45,6 +47,7 @@ class AppearanceState {
     double? backgroundBlurSigma,
     double? glassTransparency,
     double? glassHighlight,
+    bool? autoExpandThinking,
   }) =>
       AppearanceState(
         accent: accent ?? this.accent,
@@ -53,6 +56,7 @@ class AppearanceState {
         backgroundBlurSigma: backgroundBlurSigma ?? this.backgroundBlurSigma,
         glassTransparency: glassTransparency ?? this.glassTransparency,
         glassHighlight: glassHighlight ?? this.glassHighlight,
+        autoExpandThinking: autoExpandThinking ?? this.autoExpandThinking,
       );
 }
 
@@ -63,6 +67,7 @@ class AppearanceController extends Notifier<AppearanceState> {
   static const _backgroundBlurSigmaKey = 'appearance.background_blur_sigma';
   static const _transparencyKey = 'appearance.glass_transparency_v2';
   static const _highlightKey = 'appearance.glass_highlight';
+  static const _autoExpandThinkingKey = 'appearance.auto_expand_thinking';
 
   @override
   AppearanceState build() {
@@ -88,6 +93,7 @@ class AppearanceController extends Notifier<AppearanceState> {
         backgroundBlurSigma: (prefs.getDouble(_backgroundBlurSigmaKey) ?? 14).clamp(0, 30).toDouble(),
         glassTransparency: prefs.getDouble(_transparencyKey) ?? 0.20,
         glassHighlight: prefs.getDouble(_highlightKey) ?? 0.42,
+        autoExpandThinking: prefs.getBool(_autoExpandThinkingKey) ?? true,
       );
     } catch (_) {}
   }
@@ -97,6 +103,14 @@ class AppearanceController extends Notifier<AppearanceState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_accentKey, color.toARGB32());
+    } catch (_) {}
+  }
+
+  Future<void> setAutoExpandThinking(bool value) async {
+    state = state.copyWith(autoExpandThinking: value);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_autoExpandThinkingKey, value);
     } catch (_) {}
   }
 

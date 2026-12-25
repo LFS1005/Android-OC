@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,7 +61,7 @@ class RemoteBackupConfigController extends Notifier<RemoteBackupConfig> {
         protocol: protocol,
         host: prefs.getString('backup.remote.host') ?? '',
         port: prefs.getInt('backup.remote.port') ?? defaultPort,
-        path: prefs.getString('backup.remote.path') ?? '/oc-pocket-backups',
+        path: kBackupRemotePath,
         username: prefs.getString('backup.remote.username') ?? '',
         password: password,
         insecure: prefs.getBool('backup.remote.insecure') ?? false,
@@ -69,24 +70,117 @@ class RemoteBackupConfigController extends Notifier<RemoteBackupConfig> {
   }
 
   Future<void> save(RemoteBackupConfig config) async {
-    state = config;
+    final saved = config.copyWith(path: kBackupRemotePath);
+    state = saved;
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('backup.remote.protocol', config.protocol.name);
-      await prefs.setString('backup.remote.host', config.host.trim());
-      await prefs.setInt('backup.remote.port', config.port);
-      await prefs.setString('backup.remote.path', config.path.trim());
-      await prefs.setString('backup.remote.username', config.username);
-      await prefs.setBool('backup.remote.insecure', config.insecure);
+      await prefs.setString('backup.remote.protocol', saved.protocol.name);
+      await prefs.setString('backup.remote.host', saved.host.trim());
+      await prefs.setInt('backup.remote.port', saved.port);
+      await prefs.setString('backup.remote.path', kBackupRemotePath);
+      await prefs.setString('backup.remote.username', saved.username);
+      await prefs.setBool('backup.remote.insecure', saved.insecure);
     } catch (_) {}
     try {
-      await _secure.write(key: 'backup.remote.password', value: config.password);
+      await _secure.write(key: 'backup.remote.password', value: saved.password);
+    } catch (_) {}
+    try {
+      await ref.read(remoteBackupHistoryProvider.notifier).remember(saved);
     } catch (_) {}
   }
 }
 
 final remoteBackupConfigProvider =
     NotifierProvider<RemoteBackupConfigController, RemoteBackupConfig>(RemoteBackupConfigController.new);
+
+class RemoteBackupHistoryController extends Notifier<List<RemoteBackupConfig>> {
+  static const _historyKey = 'backup.remote.history';
+  final _secure = const FlutterSecureStorage();
+
+  @override
+  List<RemoteBackupConfig> build() {
+    Future.microtask(_load);
+    return const [];
+  }
+
+  Future<void> _load() async {
+    final loaded = <RemoteBackupConfig>[];
+    try {
+      final raw = await _secure.read(key: _historyKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map) {
+              final config = RemoteBackupConfig.fromMap(item.cast<String, dynamic>());
+              if (config.configured) loaded.add(config);
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    if (loaded.isEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final protocolName = prefs.getString('backup.remote.protocol');
+        final protocol = RemoteBackupProtocol.values.firstWhere(
+          (item) => item.name == protocolName,
+          orElse: () => RemoteBackupProtocol.ftp,
+        );
+        var password = '';
+        try {
+          password = await _secure.read(key: 'backup.remote.password') ?? '';
+        } catch (_) {}
+        final current = RemoteBackupConfig(
+          protocol: protocol,
+          host: prefs.getString('backup.remote.host') ?? '',
+          port: prefs.getInt('backup.remote.port') ?? (protocol == RemoteBackupProtocol.webdav ? 443 : 21),
+          path: kBackupRemotePath,
+          username: prefs.getString('backup.remote.username') ?? '',
+          password: password,
+          insecure: prefs.getBool('backup.remote.insecure') ?? false,
+        );
+        if (current.configured) loaded.add(current);
+      } catch (_) {}
+    }
+    _setState(loaded);
+  }
+
+  void _setState(List<RemoteBackupConfig> list) {
+    final unique = <String, RemoteBackupConfig>{};
+    for (final config in list) {
+      if (config.configured) unique.putIfAbsent(config.historyKey, () => config);
+    }
+    state = unique.values.take(12).toList();
+  }
+
+  Future<void> remember(RemoteBackupConfig config) async {
+    if (!config.configured) return;
+    final normalized = config.copyWith(path: kBackupRemotePath);
+    _setState([
+      normalized,
+      ...state.where((item) => item.historyKey != normalized.historyKey),
+    ]);
+    await _persist();
+  }
+
+  Future<void> remove(RemoteBackupConfig config) async {
+    state = state.where((item) => item.historyKey != config.historyKey).toList();
+    await _persist();
+  }
+
+  Future<void> _persist() async {
+    try {
+      await _secure.write(
+        key: _historyKey,
+        value: jsonEncode(state.map((config) => config.toMap()).toList()),
+      );
+    } catch (_) {}
+  }
+}
+
+final remoteBackupHistoryProvider =
+    NotifierProvider<RemoteBackupHistoryController, List<RemoteBackupConfig>>(RemoteBackupHistoryController.new);
 
 class BackupController extends Notifier<BackupProgress> {
   StreamSubscription<Map<String, dynamic>>? _events;
@@ -142,10 +236,27 @@ class BackupController extends Notifier<BackupProgress> {
     }
   }
 
-  String newBackupName() {
+  static String _safeNamePart(String raw) {
+    var value = raw.trim().replaceAll(RegExp(r'[\\/:*?"<>|]'), '').replaceAll(RegExp(r'\s+'), '-');
+    value = value.replaceAll(RegExp(r'-+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+    return value;
+  }
+
+  Future<String> newBackupName() async {
     final now = DateTime.now();
     String two(int n) => n.toString().padLeft(2, '0');
-    return 'oc-pocket-linux-${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}${two(now.second)}.img';
+    final date = '${now.year}${two(now.month)}${two(now.day)}';
+    var device = '';
+    var suffix = '';
+    try {
+      final info = await BackupBridge.deviceInfo();
+      device = _safeNamePart(info['device']?.toString() ?? '');
+      suffix = (info['androidIdSuffix']?.toString() ?? '').replaceAll(RegExp(r'[^0-9A-Za-z]'), '');
+    } catch (_) {}
+    if (device.isEmpty) device = 'Android';
+    if (suffix.isEmpty) suffix = '0000';
+    if (suffix.length > 4) suffix = suffix.substring(suffix.length - 4);
+    return 'OCbk-$device-$date-$suffix.img';
   }
 
   Future<BackupTarget?> pickSaveTarget() async {
@@ -157,7 +268,7 @@ class BackupController extends Notifier<BackupProgress> {
     }
     _checkBackupStatus(status);
     try {
-      return await BackupBridge.pickSaveTarget(newBackupName());
+      return await BackupBridge.pickSaveTarget(await newBackupName());
     } on PlatformException catch (e) {
       throw BackupException(e.code, e.message);
     } on MissingPluginException {
@@ -174,6 +285,57 @@ class BackupController extends Notifier<BackupProgress> {
         name,
         (bridge, version) => bridge.backupRootfsRemote(config, name, opencodeVersion: version),
       );
+
+  Future<String?> backupLocal(String name) => _backup(
+        name,
+        (bridge, version) => bridge.backupRootfsLocal(name, opencodeVersion: version),
+      );
+
+  Future<List<RemoteBackupFile>> listLocalImages() async {
+    try {
+      return await LocalRuntimeBridge().listLocalBackups();
+    } on PlatformException catch (e) {
+      throw BackupException(e.code, e.message);
+    } on MissingPluginException {
+      throw const BackupException('unavailable');
+    } catch (e) {
+      throw BackupException('local_failed', '$e');
+    }
+  }
+
+  Future<Map<String, dynamic>> selectClientEndpoint(BackupReceiveInfo info) async {
+    try {
+      return await BackupBridge.selectReceiveEndpoint(
+        endpoints: info.endpoints,
+        username: info.username,
+        password: info.token,
+      );
+    } on PlatformException catch (e) {
+      throw BackupException(e.code, e.message);
+    } on MissingPluginException {
+      throw const BackupException('unavailable');
+    } catch (e) {
+      throw BackupException('remote_failed', '$e');
+    }
+  }
+
+  Future<String?> backupToClient(BackupReceiveInfo info, String name) async {
+    final selected = await selectClientEndpoint(info);
+    final host = selected['host']?.toString() ?? '';
+    final port = (selected['port'] as num?)?.toInt() ?? 0;
+    if (host.isEmpty || port <= 0 || port > 65535) {
+      throw const BackupException('no_endpoint');
+    }
+    final config = RemoteBackupConfig(
+      protocol: RemoteBackupProtocol.ftp,
+      host: host,
+      port: port,
+      path: kBackupRemotePath,
+      username: info.username,
+      password: info.token,
+    );
+    return backupRemote(config, name);
+  }
 
   Future<String?> _backup(
     String name,
@@ -231,6 +393,11 @@ class BackupController extends Notifier<BackupProgress> {
 
   Future<void> restoreRemote(RemoteBackupConfig config, String name, {required bool autoStart}) => _restore(
         (bridge) => bridge.restoreRootfsRemote(config, name),
+        autoStart: autoStart,
+      );
+
+  Future<void> restoreLocal(String name, {required bool autoStart}) => _restore(
+        (bridge) => bridge.restoreRootfsLocal(name),
         autoStart: autoStart,
       );
 

@@ -38,6 +38,24 @@ class LocalRuntimeBridge {
   Future<void> restoreRootfsRemote(RemoteBackupConfig config, String name) =>
       _methods.invokeMethod<void>('restoreRootfsRemote', {'config': config.toMap(), 'name': name});
 
+  Future<List<RemoteBackupFile>> listLocalBackups() async {
+    final raw = await _methods.invokeMethod<List>('listLocalBackups');
+    return (raw ?? const [])
+        .whereType<Map>()
+        .map((item) => RemoteBackupFile.fromMap(item.cast<String, dynamic>()))
+        .where((item) => item.name.isNotEmpty)
+        .toList();
+  }
+
+  Future<void> backupRootfsLocal(String name, {String opencodeVersion = ''}) =>
+      _methods.invokeMethod<void>('backupRootfsLocal', {
+        'name': name,
+        'opencodeVersion': opencodeVersion,
+      });
+
+  Future<void> restoreRootfsLocal(String name) =>
+      _methods.invokeMethod<void>('restoreRootfsLocal', {'name': name});
+
   Future<List<RemoteBackupFile>> listRemoteBackups(RemoteBackupConfig config) async {
     final raw = await _methods.invokeMethod<List>('listRemoteBackups', {'config': config.toMap()});
     return (raw ?? const [])

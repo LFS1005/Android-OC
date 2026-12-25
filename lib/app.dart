@@ -87,6 +87,7 @@ class RootGate extends ConsumerStatefulWidget {
 class _RootGateState extends ConsumerState<RootGate> {
   _LaunchStage _stage = _LaunchStage.checking;
   bool _ensureRequested = false;
+  bool _splashDone = false;
 
   @override
   void initState() {
@@ -150,7 +151,15 @@ class _RootGateState extends ConsumerState<RootGate> {
 
   void _beginSplash() {
     if (!mounted || _stage == _LaunchStage.splash) return;
-    setState(() => _stage = _LaunchStage.splash);
+    setState(() {
+      _stage = _LaunchStage.splash;
+      _splashDone = false;
+    });
+  }
+
+  void _onSplashCompleted() {
+    if (!mounted || _stage != _LaunchStage.splash) return;
+    setState(() => _splashDone = true);
   }
 
   @override
@@ -183,8 +192,6 @@ class _RootGateState extends ConsumerState<RootGate> {
       return const ConnectPage();
     }
 
-    if (server.ready) return const SessionsPage();
-
     if (!server.loading && !server.ready && server.error != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _stage == _LaunchStage.splash) {
@@ -196,6 +203,18 @@ class _RootGateState extends ConsumerState<RootGate> {
       });
     }
 
-    return LaunchSplash(progress: server.progress);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const SessionsPage(),
+        if (!_splashDone)
+          LaunchSplash(
+            key: const ValueKey('launch-splash'),
+            ready: server.ready,
+            accent: OcColors.accent,
+            onCompleted: _onSplashCompleted,
+          ),
+      ],
+    );
   }
 }

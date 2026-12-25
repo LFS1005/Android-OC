@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../l10n/app_strings.dart';
 import '../runtime/backup_bridge.dart';
 import '../state/backup_state.dart';
 import '../theme/app_theme.dart';
 import 'liquid_glass.dart';
+import 'qr_scanner_page.dart';
 
 String backupErrorText(BuildContext context, Object error) {
   if (error is! BackupException) return '$error';
@@ -31,6 +35,11 @@ String backupErrorText(BuildContext context, Object error) {
     'remote_auth' => context.tr('远端存储认证失败'),
     'remote_not_found' => context.tr('远端备份文件不存在'),
     'remote_failed' => context.tr('无法连接远端存储'),
+    'local_not_found' => context.tr('本机备份不存在'),
+    'local_failed' => context.tr('无法读取本机备份目录'),
+    'no_endpoint' => context.tr('未找到可用地址'),
+    'remote_unreachable' => context.tr('接收端地址无法连接'),
+    'receive_start_failed' => context.tr('无法启动接收服务'),
     _ => error.detail == null || error.detail!.isEmpty ? error.code : '${error.code}: ${error.detail}',
   };
 }
@@ -84,8 +93,7 @@ String _protocolLabel(RemoteBackupProtocol protocol) => switch (protocol) {
 
 String _remoteSummary(RemoteBackupConfig config) {
   final host = config.host.trim();
-  final path = config.path.trim();
-  return '${_protocolLabel(config.protocol)} · $host$path';
+  return '${_protocolLabel(config.protocol)} · $host:${config.port} · $kBackupRemotePath';
 }
 
 String _formatBytes(int bytes) {
@@ -133,8 +141,8 @@ Future<_BackupDestination?> _pickBackupDestination(BuildContext context, RemoteB
           ),
           ListTile(
             leading: Icon(Icons.save_alt_rounded, color: OcColors.accent),
-            title: Text(context.tr('保存到本机文件')),
-            subtitle: Text(context.tr('使用系统文件选择器保存 img 文件')),
+            title: Text(context.tr('保存到本机固定目录')),
+            subtitle: Text(context.tr('固定目录：/oc-pocket-backups')),
             onTap: () => Navigator.pop(sheetContext, _BackupDestination.local),
           ),
           ListTile(
@@ -146,6 +154,12 @@ Future<_BackupDestination?> _pickBackupDestination(BuildContext context, RemoteB
               overflow: TextOverflow.ellipsis,
             ),
             onTap: () => Navigator.pop(sheetContext, _BackupDestination.remote),
+          ),
+          ListTile(
+            leading: Icon(Icons.phone_android_rounded, color: OcColors.accent),
+            title: Text(context.tr('备份到另一个 OC 客户端（扫码）')),
+            subtitle: Text(context.tr('对方打开“从另一个 OC 客户端还原”后扫描其二维码')),
+            onTap: () => Navigator.pop(sheetContext, _BackupDestination.client),
           ),
           const SizedBox(height: 6),
         ],
@@ -173,8 +187,8 @@ Future<_RestoreSource?> _pickRestoreSource(BuildContext context, RemoteBackupCon
           ),
           ListTile(
             leading: Icon(Icons.folder_open_rounded, color: OcColors.accent),
-            title: Text(context.tr('从本机 img 文件')),
-            subtitle: Text(context.tr('使用系统文件选择器选择备份镜像')),
+            title: Text(context.tr('从本机备份选择')),
+            subtitle: Text(context.tr('固定目录：/oc-pocket-backups')),
             onTap: () => Navigator.pop(sheetContext, _RestoreSource.local),
           ),
           ListTile(
@@ -186,6 +200,12 @@ Future<_RestoreSource?> _pickRestoreSource(BuildContext context, RemoteBackupCon
               overflow: TextOverflow.ellipsis,
             ),
             onTap: () => Navigator.pop(sheetContext, _RestoreSource.remote),
+          ),
+          ListTile(
+            leading: Icon(Icons.phone_android_rounded, color: OcColors.accent),
+            title: Text(context.tr('从另一个 OC 客户端还原（扫码）')),
+            subtitle: Text(context.tr('在本机启动接收服务，另一台设备扫码发送备份')),
+            onTap: () => Navigator.pop(sheetContext, _RestoreSource.client),
           ),
           const SizedBox(height: 6),
         ],
@@ -209,20 +229,56 @@ Future<void> runBackupFlow(BuildContext context, WidgetRef ref) async {
     _notice(context, context.tr('备份已取消'));
     return;
   }
+  final notifier = ref.read(backupProvider.notifier);
   try {
     if (destination == _BackupDestination.local) {
-      final target = await ref.read(backupProvider.notifier).pickSaveTarget();
+      final name = await notifier.newBackupName();
+      final saved = await notifier.backupLocal(name);
       if (!context.mounted) return;
-      if (target == null) {
+      if (saved == null) {
+        _notice(context, context.tr('备份已取消'));
+      } else {
+        _notice(context, context.tx('备份已保存：$kBackupRemotePath/$saved', 'Backup saved: $kBackupRemotePath/$saved'));
+      }
+      return;
+    }
+
+    if (destination == _BackupDestination.client) {
+      final raw = await Navigator.of(context).push<String>(
+        MaterialPageRoute<String>(builder: (_) => const QrScannerPage()),
+      );
+      if (!context.mounted) return;
+      if (raw == null || raw.trim().isEmpty) {
         _notice(context, context.tr('备份已取消'));
         return;
       }
-      final name = await ref.read(backupProvider.notifier).backup(target);
+      final info = BackupReceiveInfo.tryParse(raw);
+      if (info == null) {
+        _notice(context, context.tr('二维码无效，请扫描接收端页面上的二维码'));
+        return;
+      }
+      final name = await notifier.newBackupName();
       if (!context.mounted) return;
-      if (name == null) {
+      final navigator = Navigator.of(context, rootNavigator: true);
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const PopScope(
+          canPop: false,
+          child: _ConnectingDialog(),
+        ),
+      );
+      String? saved;
+      try {
+        saved = await notifier.backupToClient(info, name);
+      } finally {
+        if (navigator.canPop()) navigator.pop();
+      }
+      if (!context.mounted) return;
+      if (saved == null) {
         _notice(context, context.tr('备份已取消'));
       } else {
-        _notice(context, context.tx('备份已保存：$name', 'Backup saved: $name'));
+        _notice(context, context.tx('备份已发送到另一台客户端：$saved', 'Backup sent to the other client: $saved'));
       }
       return;
     }
@@ -237,8 +293,8 @@ Future<void> runBackupFlow(BuildContext context, WidgetRef ref) async {
         return;
       }
     }
-    final name = ref.read(backupProvider.notifier).newBackupName();
-    final saved = await ref.read(backupProvider.notifier).backupRemote(config, name);
+    final name = await notifier.newBackupName();
+    final saved = await notifier.backupRemote(config, name);
     if (!context.mounted) return;
     if (saved == null) {
       _notice(context, context.tr('备份已取消'));
@@ -252,18 +308,54 @@ Future<void> runBackupFlow(BuildContext context, WidgetRef ref) async {
   }
 }
 
+class _ConnectingDialog extends StatelessWidget {
+  const _ConnectingDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: OcColors.surfaceSolid,
+      content: Row(
+        children: [
+          const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4)),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              context.tr('正在探测可用地址并测速…'),
+              style: const TextStyle(fontSize: 14),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 Future<void> runRestoreFlow(BuildContext context, WidgetRef ref, {required bool autoStart}) async {
   if (ref.read(backupProvider).busy) return;
   final selectedSource = await _pickRestoreSource(context, ref.read(remoteBackupConfigProvider));
   if (!context.mounted) return;
   if (selectedSource == null) return;
 
-  String? uri;
+  String? localName;
   RemoteBackupFile? remoteFile;
   RemoteBackupConfig? remoteConfig;
   try {
     if (selectedSource == _RestoreSource.local) {
-      uri = await ref.read(backupProvider.notifier).pickImage();
+      final file = await showModalBottomSheet<RemoteBackupFile>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: OcColors.surfaceSolid,
+        builder: (_) => const _LocalImagePickerSheet(),
+      );
+      localName = file?.name;
+    } else if (selectedSource == _RestoreSource.client) {
+      localName = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: OcColors.surfaceSolid,
+        builder: (_) => const _ClientRestoreSheet(),
+      );
     } else {
       var config = ref.read(remoteBackupConfigProvider);
       if (!config.configured) {
@@ -288,7 +380,7 @@ Future<void> runRestoreFlow(BuildContext context, WidgetRef ref, {required bool 
     return;
   }
   if (!context.mounted) return;
-  if (uri == null && remoteFile == null) return;
+  if (localName == null && remoteFile == null) return;
 
   final ok = await _confirm(
     context,
@@ -306,8 +398,8 @@ Future<void> runRestoreFlow(BuildContext context, WidgetRef ref, {required bool 
   try {
     if (remoteFile != null && remoteConfig != null) {
       await ref.read(backupProvider.notifier).restoreRemote(remoteConfig, remoteFile.name, autoStart: autoStart);
-    } else {
-      await ref.read(backupProvider.notifier).restore(uri!, autoStart: autoStart);
+    } else if (localName != null) {
+      await ref.read(backupProvider.notifier).restoreLocal(localName, autoStart: autoStart);
     }
     if (!context.mounted) return;
     _notice(context, context.tr('容器镜像已还原'));
@@ -318,9 +410,9 @@ Future<void> runRestoreFlow(BuildContext context, WidgetRef ref, {required bool 
   }
 }
 
-enum _BackupDestination { local, remote }
+enum _BackupDestination { local, remote, client }
 
-enum _RestoreSource { local, remote }
+enum _RestoreSource { local, remote, client }
 
 class _RemoteImagePickerSheet extends ConsumerStatefulWidget {
   const _RemoteImagePickerSheet({required this.config});
@@ -449,20 +541,422 @@ class _RemoteImagePickerSheetState extends ConsumerState<_RemoteImagePickerSheet
   }
 }
 
-class _RemoteConfigSheet extends StatefulWidget {
+class _LocalImagePickerSheet extends ConsumerStatefulWidget {
+  const _LocalImagePickerSheet();
+
+  @override
+  ConsumerState<_LocalImagePickerSheet> createState() => _LocalImagePickerSheetState();
+}
+
+class _LocalImagePickerSheetState extends ConsumerState<_LocalImagePickerSheet> {
+  late Future<List<RemoteBackupFile>> _files;
+
+  @override
+  void initState() {
+    super.initState();
+    _files = _load();
+  }
+
+  Future<List<RemoteBackupFile>> _load() => ref.read(backupProvider.notifier).listLocalImages();
+
+  void _reload() {
+    setState(() => _files = _load());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.62,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 10, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(context.tr('选择本机备份'),
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 3),
+                        Text(
+                          context.tr('固定目录：/oc-pocket-backups'),
+                          style: const TextStyle(fontSize: 12, color: OcColors.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('关闭'),
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: OcColors.border),
+            Expanded(
+              child: FutureBuilder<List<RemoteBackupFile>>(
+                future: _files,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (snapshot.hasError) {
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              backupErrorText(context, snapshot.error!),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: OcColors.muted),
+                            ),
+                            const SizedBox(height: 10),
+                            OutlinedButton.icon(
+                              onPressed: _reload,
+                              icon: const Icon(Icons.refresh_rounded, size: 17),
+                              label: Text(context.tr('重试')),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+                  final files = snapshot.data ?? const <RemoteBackupFile>[];
+                  if (files.isEmpty) {
+                    return Center(
+                      child: Text(context.tr('本机备份目录没有可还原的 img 文件'),
+                          style: const TextStyle(color: OcColors.muted)),
+                    );
+                  }
+                  return ListView.separated(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    itemCount: files.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1, indent: 56, color: OcColors.border),
+                    itemBuilder: (context, index) {
+                      final file = files[index];
+                      final time = _formatTime(file.modified);
+                      final detail = [if (file.size > 0) _formatBytes(file.size), if (time.isNotEmpty) time].join(' · ');
+                      return ListTile(
+                        leading: const Icon(Icons.archive_outlined),
+                        title: Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: detail.isEmpty ? null : Text(detail, style: const TextStyle(fontSize: 12)),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => Navigator.pop(context, file),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ClientRestoreSheet extends ConsumerStatefulWidget {
+  const _ClientRestoreSheet();
+
+  @override
+  ConsumerState<_ClientRestoreSheet> createState() => _ClientRestoreSheetState();
+}
+
+class _ClientRestoreSheetState extends ConsumerState<_ClientRestoreSheet> {
+  BackupReceiveInfo? _info;
+  List<RemoteBackupFile> _files = const [];
+  final Set<String> _seen = {};
+  final Set<String> _newNames = {};
+  Timer? _timer;
+  bool _starting = true;
+  bool _firstLoad = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_start);
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    BackupBridge.stopReceiveServer().catchError((_) {});
+    super.dispose();
+  }
+
+  Future<void> _start() async {
+    _timer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _starting = true;
+      _error = null;
+      _info = null;
+      _files = const [];
+      _seen.clear();
+      _newNames.clear();
+      _firstLoad = true;
+    });
+    try {
+      final raw = await BackupBridge.startReceiveServer();
+      final endpoints = (raw['endpoints'] as List?)
+              ?.map((item) => item.toString().trim())
+              .where((item) => item.isNotEmpty)
+              .toList() ??
+          const <String>[];
+      final token = raw['token']?.toString() ?? '';
+      if (token.isEmpty || endpoints.isEmpty) {
+        throw BackupException('receive_start_failed', endpoints.isEmpty ? 'No local network address found' : 'Missing token');
+      }
+      if (!mounted) {
+        BackupBridge.stopReceiveServer().catchError((_) {});
+        return;
+      }
+      setState(() {
+        _info = BackupReceiveInfo(
+          token: token,
+          username: raw['username']?.toString() ?? 'andoc',
+          endpoints: endpoints,
+          port: (raw['port'] as num?)?.toInt() ?? 0,
+        );
+        _starting = false;
+      });
+      await _refreshFiles();
+      if (!mounted) return;
+      _timer = Timer.periodic(const Duration(milliseconds: 1500), (_) => _refreshFiles());
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _starting = false;
+        _error = backupErrorText(context, e);
+      });
+    }
+  }
+
+  Future<void> _refreshFiles() async {
+    try {
+      final files = await ref.read(backupProvider.notifier).listLocalImages();
+      if (!mounted) return;
+      setState(() {
+        if (_firstLoad) {
+          for (final file in files) {
+            _seen.add(file.name);
+          }
+          _firstLoad = false;
+        } else {
+          for (final file in files) {
+            if (_seen.add(file.name)) _newNames.add(file.name);
+          }
+        }
+        _files = files;
+      });
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final info = _info;
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.9,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 10, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.tr('从另一个 OC 客户端还原'),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('关闭'),
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            if (_starting)
+              Expanded(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(),
+                      const SizedBox(height: 14),
+                      Text(context.tr('正在启动接收服务…'), style: const TextStyle(color: OcColors.muted)),
+                    ],
+                  ),
+                ),
+              )
+            else if (_error != null && info == null)
+              Expanded(
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.wifi_off_rounded, size: 34, color: OcColors.muted),
+                        const SizedBox(height: 10),
+                        Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: OcColors.muted)),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: _start,
+                          icon: const Icon(Icons.refresh_rounded, size: 17),
+                          label: Text(context.tr('重试')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else if (info != null) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: QrImageView(
+                        data: info.toQrData(),
+                        version: QrVersions.auto,
+                        size: 176,
+                        backgroundColor: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      context.tr('在另一台设备打开 设置 → 备份与还原 → 备份容器，选择“备份到另一个 OC 客户端”，扫描上方二维码。'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 12, color: OcColors.muted, height: 1.4),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: info.endpoints
+                          .map((endpoint) => Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: OcColors.accent.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  endpoint,
+                                  style: TextStyle(fontSize: 11, color: OcColors.accent),
+                                ),
+                              ))
+                          .toList(),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: OcColors.border),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 8, 8, 2),
+                child: Row(
+                  children: [
+                    const Icon(Icons.folder_outlined, size: 16, color: OcColors.muted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        context.tr('固定目录：/oc-pocket-backups'),
+                        style: const TextStyle(fontSize: 12, color: OcColors.muted),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: context.tr('刷新'),
+                      onPressed: _refreshFiles,
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: _files.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                            const SizedBox(height: 10),
+                            Text(
+                              context.tr('等待另一台设备发送备份…'),
+                              style: const TextStyle(color: OcColors.muted),
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.separated(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        itemCount: _files.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1, indent: 56, color: OcColors.border),
+                        itemBuilder: (context, index) {
+                          final file = _files[index];
+                          final time = _formatTime(file.modified);
+                          final detail = [if (file.size > 0) _formatBytes(file.size), if (time.isNotEmpty) time].join(' · ');
+                          final isNew = _newNames.contains(file.name);
+                          return ListTile(
+                            leading: Icon(Icons.archive_outlined, color: isNew ? OcColors.accent : null),
+                            title: Text(file.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: detail.isEmpty ? null : Text(detail, style: const TextStyle(fontSize: 12)),
+                            trailing: isNew
+                                ? Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: OcColors.accent.withValues(alpha: 0.16),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      context.tr('新收到'),
+                                      style: TextStyle(fontSize: 11, color: OcColors.accent),
+                                    ),
+                                  )
+                                : const Icon(Icons.chevron_right_rounded),
+                            onTap: () => Navigator.pop(context, file.name),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RemoteConfigSheet extends ConsumerStatefulWidget {
   const _RemoteConfigSheet({required this.initial});
 
   final RemoteBackupConfig initial;
 
   @override
-  State<_RemoteConfigSheet> createState() => _RemoteConfigSheetState();
+  ConsumerState<_RemoteConfigSheet> createState() => _RemoteConfigSheetState();
 }
 
-class _RemoteConfigSheetState extends State<_RemoteConfigSheet> {
+class _RemoteConfigSheetState extends ConsumerState<_RemoteConfigSheet> {
   late RemoteBackupProtocol _protocol;
   late final TextEditingController _host;
   late final TextEditingController _port;
-  late final TextEditingController _path;
   late final TextEditingController _username;
   late final TextEditingController _password;
   late bool _insecure;
@@ -476,7 +970,6 @@ class _RemoteConfigSheetState extends State<_RemoteConfigSheet> {
     _protocol = initial.protocol;
     _host = TextEditingController(text: initial.host);
     _port = TextEditingController(text: '${initial.port}');
-    _path = TextEditingController(text: initial.path);
     _username = TextEditingController(text: initial.username);
     _password = TextEditingController(text: initial.password);
     _insecure = initial.insecure;
@@ -486,7 +979,6 @@ class _RemoteConfigSheetState extends State<_RemoteConfigSheet> {
   void dispose() {
     _host.dispose();
     _port.dispose();
-    _path.dispose();
     _username.dispose();
     _password.dispose();
     super.dispose();
@@ -506,9 +998,20 @@ class _RemoteConfigSheetState extends State<_RemoteConfigSheet> {
     });
   }
 
+  void _applyHistory(RemoteBackupConfig item) {
+    setState(() {
+      _protocol = item.protocol;
+      _host.text = item.host;
+      _port.text = '${item.port}';
+      _username.text = item.username;
+      _password.text = item.password;
+      _insecure = item.insecure;
+      _error = null;
+    });
+  }
+
   void _save() {
     final host = _host.text.trim();
-    final path = _path.text.trim();
     final port = int.tryParse(_port.text.trim()) ?? 0;
     if (host.isEmpty) {
       setState(() => _error = context.tr('请填写服务器地址'));
@@ -518,17 +1021,13 @@ class _RemoteConfigSheetState extends State<_RemoteConfigSheet> {
       setState(() => _error = context.tr('端口无效'));
       return;
     }
-    if (path.isEmpty) {
-      setState(() => _error = context.tr('请填写远端目录'));
-      return;
-    }
     Navigator.pop(
       context,
       RemoteBackupConfig(
         protocol: _protocol,
         host: host,
         port: port,
-        path: path,
+        path: kBackupRemotePath,
         username: _username.text.trim(),
         password: _password.text,
         insecure: _insecure,
@@ -539,6 +1038,7 @@ class _RemoteConfigSheetState extends State<_RemoteConfigSheet> {
   @override
   Widget build(BuildContext context) {
     final isWebdav = _protocol == RemoteBackupProtocol.webdav;
+    final history = ref.watch(remoteBackupHistoryProvider);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SafeArea(
@@ -566,6 +1066,36 @@ class _RemoteConfigSheetState extends State<_RemoteConfigSheet> {
                 context.tr('备份和还原全程流式读写，不会在本地保存临时 img 文件。'),
                 style: const TextStyle(fontSize: 12, color: OcColors.muted),
               ),
+              const SizedBox(height: 10),
+              Text(
+                context.tr('固定目录：/oc-pocket-backups'),
+                style: TextStyle(fontSize: 12, color: OcColors.accent),
+              ),
+              if (history.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(context.tr('历史记录'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                for (final item in history.take(5))
+                  ListTile(
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.history_rounded, size: 18),
+                    title: Text(_remoteSummary(item), maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13)),
+                    subtitle: item.username.isEmpty
+                        ? null
+                        : Text(item.username, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11)),
+                    trailing: IconButton(
+                      tooltip: context.tr('从历史记录移除'),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => ref.read(remoteBackupHistoryProvider.notifier).remove(item),
+                      icon: const Icon(Icons.close_rounded, size: 17),
+                    ),
+                    onTap: () => _applyHistory(item),
+                  ),
+              ],
               const SizedBox(height: 14),
               DropdownButtonFormField<RemoteBackupProtocol>(
                 key: ValueKey(_protocol),
@@ -609,10 +1139,14 @@ class _RemoteConfigSheetState extends State<_RemoteConfigSheet> {
                   const SizedBox(width: 10),
                   Expanded(
                     flex: 2,
-                    child: TextField(
-                      controller: _path,
-                      autocorrect: false,
-                      decoration: InputDecoration(labelText: context.tr('远端目录'), hintText: '/oc-pocket-backups'),
+                    child: InputDecorator(
+                      decoration: InputDecoration(labelText: context.tr('固定目录')),
+                      child: Text(
+                        kBackupRemotePath,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13.5),
+                      ),
                     ),
                   ),
                 ],
@@ -718,12 +1252,19 @@ class BackupCard extends ConsumerWidget {
                   style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
                   onPressed: busy ? null : () => runRestoreFlow(context, ref, autoStart: false),
                   icon: const Icon(Icons.settings_backup_restore_rounded, size: 17),
-                  label: Text(context.tr('从img还原'), style: const TextStyle(fontSize: 12.5)),
+                  label: Text(context.tr('还原容器'), style: const TextStyle(fontSize: 12.5)),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 2),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              context.tr('固定目录：/oc-pocket-backups'),
+              style: const TextStyle(fontSize: 11.5, color: OcColors.muted),
+            ),
+          ),
           TextButton(
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),

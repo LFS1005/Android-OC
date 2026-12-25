@@ -142,7 +142,7 @@ class SettingsSheet extends ConsumerWidget {
               ),
               const SizedBox(height: 16),
               const Center(
-                child: Text('And OC 0.1.0 · lean OpenCode client',
+                child: Text('And OC 0.1.5 · lean OpenCode client',
                     style: TextStyle(color: OcColors.muted, fontSize: 11.5)),
               ),
             ],
@@ -233,6 +233,16 @@ class _AppearanceCard extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 12),
+          _feelRow(
+            context.tr('自动展开当前 thinking'),
+            context.tr('流式生成时默认展开当前 thinking，可随时点击收起'),
+            appearance.autoExpandThinking,
+            (v) {
+              Feel.toggle(v);
+              controller.setAutoExpandThinking(v);
+            },
+          ),
+          const SizedBox(height: 8),
           Text(context.tr('主题色'), style: const TextStyle(fontSize: 12, color: OcColors.muted)),
           const SizedBox(height: 8),
           Wrap(

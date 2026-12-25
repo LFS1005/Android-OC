@@ -126,6 +126,36 @@ class MainActivity : FlutterActivity() {
                         rt.stop()
                         result.success(null)
                     }
+                    "listLocalBackups" -> result.success(rt.listLocalBackups())
+                    "backupRootfsLocal" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val name = args?.get("name")?.toString()?.trim() ?: ""
+                        val version = args?.get("opencodeVersion")?.toString() ?: ""
+                        if (name.isEmpty()) {
+                            result.error("invalid", "Backup file name is missing", null)
+                        } else {
+                            rt.backupRootfsLocal(name, version) { code ->
+                                mainHandler.post {
+                                    if (code == null) result.success(null)
+                                    else result.error(code, code, null)
+                                }
+                            }
+                        }
+                    }
+                    "restoreRootfsLocal" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val name = args?.get("name")?.toString()?.trim() ?: ""
+                        if (name.isEmpty()) {
+                            result.error("invalid", "Backup file name is missing", null)
+                        } else {
+                            rt.restoreRootfsLocal(name) { code ->
+                                mainHandler.post {
+                                    if (code == null) result.success(null)
+                                    else result.error(code, code, null)
+                                }
+                            }
+                        }
+                    }
                     "restoreRootfs" -> {
                         val uri = call.argument<String>("uri") ?: ""
                         if (uri.isEmpty()) {
