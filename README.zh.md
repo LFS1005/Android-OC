@@ -197,3 +197,5 @@ opencode+完整LinuxVM 需自行配置 Termux、Linux 容器或虚拟机；未�
 <br>
 <sub>本项目是社区项目，非 OpenCode 官方出品。觉得好用的话，欢迎点个 ⭐</sub>
 </div>
+
+使用opencode cli完成基础实现预览后，本项目后续全程由and-oc完成开发与维护

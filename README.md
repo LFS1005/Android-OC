@@ -175,3 +175,5 @@ Use HTTPS or a VPN and set a server password. The app allows plain HTTP, so do n
 <br>
 <sub>A community project, not affiliated with OpenCode. If you like it, leave a ⭐</sub>
 </div>
+
+After the initial implementation preview was completed with opencode CLI, this project has been developed and maintained entirely by And-OC.
