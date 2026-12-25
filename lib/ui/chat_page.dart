@@ -946,8 +946,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
     final notifier = ref.read(chatProvider(widget.sessionId).notifier);
     if (value == 'compact') {
-      await notifier.summarize();
-      if (mounted) {
+      final current = ref.read(chatProvider(widget.sessionId));
+      final session = _findSessionIn(ref.read(sessionsProvider).sessions, widget.sessionId);
+      final model = _currentModelOf(current, ref.read(catalogProvider).value, session);
+      final ok = await notifier.summarize(
+        fallbackModel: model == null ? null : OcModelRef(model.providerID, model.id),
+      );
+      if (mounted && ok) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.tr('已请求压缩上下文，完成后自动更新'))));
       }
     } else if (value == 'share') {

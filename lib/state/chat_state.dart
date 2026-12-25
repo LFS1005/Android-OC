@@ -7,6 +7,7 @@ import '../feel/feel.dart';
 import '../api/models.dart';
 import '../api/opencode_api.dart';
 import '../debug/diag.dart';
+import '../l10n/app_strings.dart';
 import 'event_hub.dart';
 
 enum ChatPermissionMode { chatOnly, ask, autoAllow }
@@ -106,6 +107,7 @@ class ChatController extends Notifier<ChatState> {
   List<Map<String, dynamic>>? _baseSessionPermission;
   bool _permissionDirty = false;
   Future<void>? _permissionRestore;
+  OcModelRef? _sessionModel;
   bool _initialized = false;
   bool _initializing = false;
   static const _fallbackToolIds = [
@@ -146,6 +148,7 @@ class ChatController extends Notifier<ChatState> {
     _baseSessionPermission = null;
     _permissionDirty = false;
     _permissionRestore = null;
+    _sessionModel = null;
     if (api == null) return const ChatState(loading: false);
     final hub = ref.watch(eventHubProvider);
     _hub = hub;
@@ -174,6 +177,7 @@ class ChatController extends Notifier<ChatState> {
       if (!_alive(api, generation)) return;
       final directory = session.directory.isEmpty ? null : session.directory;
       _directory = directory;
+      _sessionModel = _modelFromMap(session.model);
       final messages = await api.messages(sessionId, directory: directory);
       if (!_alive(api, generation)) return;
       // Show the conversation as soon as messages arrive; permissions/status/commands
@@ -873,20 +877,51 @@ class ChatController extends Notifier<ChatState> {
     await send(text);
   }
 
-  Future<void> summarize() async {
+  static OcModelRef? _modelFromMap(Map<String, dynamic>? raw) {
+    if (raw == null) return null;
+    final providerID = (raw['providerID'] ?? raw['provider'])?.toString() ?? '';
+    final modelID = (raw['id'] ?? raw['modelID'])?.toString() ?? '';
+    if (providerID.isEmpty || modelID.isEmpty) return null;
+    return OcModelRef(providerID, modelID);
+  }
+
+  OcModelRef? _lastAssistantModel() {
+    final messages = state.messages;
+    for (var i = messages.length - 1; i >= 0; i--) {
+      final m = messages[i];
+      if (m.role != 'assistant') continue;
+      if (m.providerID.isEmpty || m.modelID.isEmpty) continue;
+      return OcModelRef(m.providerID, m.modelID);
+    }
+    return null;
+  }
+
+  Future<bool> summarize({OcModelRef? fallbackModel}) async {
     final api = _api;
-    if (api == null) return;
+    if (api == null) return false;
+    final model = state.model ?? _sessionModel ?? fallbackModel ?? _lastAssistantModel();
+    if (model == null) {
+      if (ref.mounted) {
+        state = state.copyWith(
+          error: trg('未找到可用模型，无法压缩上下文', 'No model available to compact context'),
+        );
+      }
+      return false;
+    }
     try {
       await api.summarizeSession(
         sessionId,
-        providerID: state.model?.providerID,
-        modelID: state.model?.modelID,
+        providerID: model.providerID,
+        modelID: model.modelID,
         directory: _directory,
       );
-      ocLog('chat', 'summarize requested session=$sessionId');
+      ocLog('chat', 'summarize requested session=$sessionId model=${model.label}');
+      if (ref.mounted) state = state.copyWith(clearError: true);
+      return true;
     } catch (e) {
       ocLog('chat', 'summarize failed: $e');
       if (ref.mounted) state = state.copyWith(error: '$e');
+      return false;
     }
   }
 
