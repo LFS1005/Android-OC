@@ -117,6 +117,10 @@ Pick Android-OC for a focused OpenCode experience, or [DSH-GO](https://github.co
 | Voice & calls | — | — | ● |
 | Auto update | — | — | ● |
 
+### Why choose And-OC over the more advanced dsh-go?
+
+In the author's view, dsh-go is indeed a good project with comprehensive features, but not all of these all-encompassing features suit everyone. **Second, dsh-go is primarily designed for the DeepSeek harness; on other clients such as opencode, native functionality is still incomplete and some bugs remain.**
+
 <a id="faq"></a>
 
 ## ❓ FAQ

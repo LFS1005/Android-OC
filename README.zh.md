@@ -121,6 +121,10 @@ tooling/       # rootfs & splash scripts
 | 自动更新 | — | — | ● |
 | 部署方式 | 命令行 + 自配环境 | 单一 APK | 多端多模块 |
 
+### 为什么选择And-OC而不是更先进的dsh-go？
+
+在作者看来，dsh-go确实是个好项目且功能全面，但这些面面俱到的功能并不适用于所有人。**其次，dsh-go的首要适配是DeepSeek harness，在其他客户端如opencode，仍存在原生功能不全，存在某些bug等情况。**
+
 <details>
 <summary><b>不同手机配置下的运行体验</b></summary>
 
