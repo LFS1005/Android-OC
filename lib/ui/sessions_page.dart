@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/models.dart';
@@ -24,6 +25,7 @@ class SessionsPage extends ConsumerStatefulWidget {
 class _SessionsPageState extends ConsumerState<SessionsPage> {
   final _search = TextEditingController();
   String _query = '';
+  double _topHeight = 0;
 
   @override
   void dispose() {
@@ -46,121 +48,16 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
     return Scaffold(
       body: OcBackdrop(
         child: SafeArea(
-          child: Column(
+          child: Stack(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-                child: LiquidGlass(
-                  borderRadius: 28,
-                  padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [Color(0xFF8FD0FF), OcColors.accent, OcColors.accentDeep],
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: OcColors.accent.withValues(alpha: 0.35),
-                              blurRadius: 14,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: Icon(Icons.terminal_rounded, size: 19, color: OcColors.onAccent),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('OpenCode', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                            Text(context.tr('会话'), style: const TextStyle(color: OcColors.muted, fontSize: 11.5)),
-                          ],
-                        ),
-                      ),
-                      _headerAction(
-                        icon: Icons.terminal_rounded,
-                        tooltip: context.tr('终端'),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(builder: (_) => const TerminalPage()),
-                        ),
-                      ),
-                      _headerAction(
-                        icon: Icons.bug_report_outlined,
-                        tooltip: context.tr('调试'),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(builder: (_) => const DebugPage()),
-                        ),
-                      ),
-                      _headerAction(
-                        icon: Icons.refresh_rounded,
-                        tooltip: context.tr('刷新'),
-                        onTap: sessions.loading ? null : () => ref.read(sessionsProvider.notifier).refresh(),
-                      ),
-                      _headerAction(
-                        icon: Icons.settings_outlined,
-                        tooltip: context.tr('设置'),
-                        onTap: () => _openSettings(context),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
-                child: LiquidGlass(
-                  borderRadius: 999,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: TextField(
-                    controller: _search,
-                    onChanged: (v) => setState(() => _query = v.trim()),
-                    decoration: InputDecoration(
-                      hintText: context.tr('搜索会话或目录'),
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                      suffixIcon: _query.isEmpty
-                          ? null
-                          : IconButton(
-                              icon: const Icon(Icons.close_rounded, size: 18),
-                              onPressed: () {
-                                _search.clear();
-                                setState(() => _query = '');
-                              },
-                            ),
-                    ),
-                  ),
-                ),
-              ),
-              if (sessions.error != null)
-                LiquidGlass(
-                  margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                  borderRadius: 22,
-                  tint: OcColors.red,
-                  padding: const EdgeInsets.all(12),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Text(sessions.error!, style: const TextStyle(color: OcColors.red, fontSize: 12)),
-                  ),
-                ),
-              Expanded(
+              Positioned.fill(
                 child: RefreshIndicator(
                   onRefresh: () => ref.read(sessionsProvider.notifier).refresh(),
                   child: filtered.isEmpty
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.fromLTRB(14, _topHeight + 28, 14, 24),
                           children: [
-                            SizedBox(height: MediaQuery.of(context).size.height * 0.16),
                             if (sessions.loading)
                               const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
                             else ...[
@@ -188,10 +85,137 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
                           ],
                         )
                       : ListView(
-                          padding: const EdgeInsets.fromLTRB(14, 4, 14, 110),
+                          padding: EdgeInsets.fromLTRB(14, _topHeight + 4, 14, 110),
                           physics: const AlwaysScrollableScrollPhysics(),
                           children: _sessionGroups(filtered, sessions.statuses),
                         ),
+                ),
+              ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _MeasureSize(
+                  onChange: (size) {
+                    if ((size.height - _topHeight).abs() > 0.5 && mounted) {
+                      setState(() => _topHeight = size.height);
+                    }
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+                        child: LiquidGlass(
+                          borderRadius: 28,
+                          blur: 16,
+                          fillAlpha: 0.55,
+                          padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(12),
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [Color(0xFF8FD0FF), OcColors.accent, OcColors.accentDeep],
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: OcColors.accent.withValues(alpha: 0.35),
+                                      blurRadius: 14,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: Icon(Icons.terminal_rounded, size: 19, color: OcColors.onAccent),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('AndOC', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                                    Text(context.tr('会话'), style: const TextStyle(color: OcColors.muted, fontSize: 11.5)),
+                                  ],
+                                ),
+                              ),
+                              _headerAction(
+                                icon: Icons.terminal_rounded,
+                                tooltip: context.tr('终端'),
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(builder: (_) => const TerminalPage()),
+                                ),
+                              ),
+                              _headerAction(
+                                icon: Icons.bug_report_outlined,
+                                tooltip: context.tr('调试'),
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(builder: (_) => const DebugPage()),
+                                ),
+                              ),
+                              _headerAction(
+                                icon: Icons.refresh_rounded,
+                                tooltip: context.tr('刷新'),
+                                onTap: sessions.loading ? null : () => ref.read(sessionsProvider.notifier).refresh(),
+                              ),
+                              _headerAction(
+                                icon: Icons.settings_outlined,
+                                tooltip: context.tr('设置'),
+                                onTap: () => _openSettings(context),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+                        child: LiquidGlass(
+                          borderRadius: 999,
+                          blur: 16,
+                          fillAlpha: 0.55,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: TextField(
+                            controller: _search,
+                            onChanged: (v) => setState(() => _query = v.trim()),
+                            decoration: InputDecoration(
+                              hintText: context.tr('搜索会话或目录'),
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                              suffixIcon: _query.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      icon: const Icon(Icons.close_rounded, size: 18),
+                                      onPressed: () {
+                                        _search.clear();
+                                        setState(() => _query = '');
+                                      },
+                                    ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (sessions.error != null)
+                        LiquidGlass(
+                          margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                          borderRadius: 22,
+                          blur: 16,
+                          tint: OcColors.red,
+                          padding: const EdgeInsets.all(12),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: Text(sessions.error!, style: const TextStyle(color: OcColors.red, fontSize: 12)),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -481,5 +505,35 @@ class _SessionTile extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _MeasureSize extends SingleChildRenderObjectWidget {
+  const _MeasureSize({required this.onChange, required super.child});
+
+  final ValueChanged<Size> onChange;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderMeasureSize(onChange);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderMeasureSize renderObject) {
+    renderObject.onChange = onChange;
+  }
+}
+
+class _RenderMeasureSize extends RenderProxyBox {
+  _RenderMeasureSize(this.onChange);
+
+  ValueChanged<Size> onChange;
+  Size? _oldSize;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final size = this.size;
+    if (_oldSize == size) return;
+    _oldSize = size;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onChange(size));
   }
 }

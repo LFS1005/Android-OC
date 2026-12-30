@@ -46,12 +46,15 @@ class FeelChannel(messenger: BinaryMessenger, context: Context) : MethodChannel.
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "probe" -> {
-                val usable = vibrator?.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && it.hasVibrator() }
+                val usable = vibrator?.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && it.hasVibrator() }
                 result.success(
                     mapOf(
                         "haptics" to (usable != null),
                         "sounds" to false,
-                        "motor" to (usable?.let { motor(it).name.lowercase() } ?: "basic"),
+                        "motor" to when {
+                            usable != null && amplitudeControlled(usable) -> "amplitude"
+                            else -> "basic"
+                        },
                     )
                 )
             }
@@ -103,7 +106,7 @@ class FeelChannel(messenger: BinaryMessenger, context: Context) : MethodChannel.
 
     private fun vibrate(name: String) {
         val v = vibrator ?: return
-        if (strength <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (strength <= 0f || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val steps = plans.getOrPut(name) { plan(v, patterns[name] ?: return) ?: return }
         later.removeCallbacksAndMessages(null)
         val start = SystemClock.uptimeMillis()
@@ -142,23 +145,17 @@ class FeelChannel(messenger: BinaryMessenger, context: Context) : MethodChannel.
         it == Vibrator.VIBRATION_EFFECT_SUPPORT_YES
     }
 
+    private fun amplitudeControlled(v: Vibrator): Boolean =
+        try {
+            v.hasAmplitudeControl()
+        } catch (_: Throwable) {
+            false
+        }
+
     private fun plan(v: Vibrator, beats: List<Beat>): List<Step>? {
         if (beats.isEmpty() || strength <= 0f) return null
-        val kind = motor(v)
-        if (kind == Motor.TUNED && strength < 0.999f && v.hasAmplitudeControl()) {
-            return listOf(Step(0, waveform(beats)))
-        }
-        when (kind) {
-            Motor.COMPOSED -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                composed(v, beats)?.let { return listOf(Step(0, it)) }
-            }
-            Motor.TUNED -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                tuned(v, beats)?.let { return it }
-            }
-            else -> {}
-        }
-        if (v.hasAmplitudeControl()) return listOf(Step(0, waveform(beats)))
-        return predefined(beats)?.let { listOf(Step(0, it)) }
+        if (amplitudeControlled(v)) return listOf(Step(0, waveform(beats)))
+        return listOf(Step(0, basicWaveform(beats)))
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
@@ -259,10 +256,34 @@ class FeelChannel(messenger: BinaryMessenger, context: Context) : MethodChannel.
                 val each = max(1, beat.swell / steps)
                 for (step in 1..steps) hold(each, amplitude(beat.intensity * step / steps))
             } else {
-                hold(if (beat.sharpness >= 0.5f) 12 else 22, amplitude(beat.intensity))
+                val base = if (beat.sharpness >= 0.5f) 12 else 22
+                val length = max(5, (base * (0.55f + 0.45f * strength)).roundToInt())
+                hold(length, amplitude(beat.intensity))
             }
         }
         return VibrationEffect.createWaveform(timings.toLongArray(), amplitudes.toIntArray(), -1)
+    }
+
+    private fun basicWaveform(beats: List<Beat>): VibrationEffect {
+        val timings = ArrayList<Long>()
+        var cursor = 0
+        fun hold(ms: Int) {
+            if (ms <= 0) return
+            timings.add(ms.toLong())
+            cursor += ms
+        }
+        for (beat in beats) {
+            hold(beat.at - cursor)
+            val power = (beat.intensity * strength).coerceIn(0f, 1f)
+            val pulse = if (beat.swell > 0) {
+                max(10, (beat.swell * (0.45f + 0.55f * strength)).roundToInt())
+            } else {
+                val base = if (beat.sharpness >= 0.5f) 18 else 30
+                max(5, (base * (0.35f + 0.65f * power)).roundToInt())
+            }
+            hold(pulse)
+        }
+        return VibrationEffect.createWaveform(timings.toLongArray(), -1)
     }
 
     private fun amplitude(intensity: Float): Int {

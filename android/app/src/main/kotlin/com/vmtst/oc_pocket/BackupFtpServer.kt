@@ -41,33 +41,22 @@ class BackupFtpServer(private val rootDir: File) {
     fun start(): Int {
         if (running) return port
         val dir = root
-        var lastError: Throwable? = null
-        for (attempt in 0 until 32) {
-            val candidate = try {
-                ServerSocket().apply {
-                    reuseAddress = true
-                    bind(InetSocketAddress(0))
-                }
-            } catch (t: Throwable) {
-                lastError = t
-                continue
+        val candidate = try {
+            ServerSocket().apply {
+                reuseAddress = true
+                bind(InetSocketAddress(0))
             }
-            if (candidate.localPort >= 50000) {
-                serverSocket = candidate
-                port = candidate.localPort
-                running = true
-                acceptThread = Thread({ acceptLoop(candidate, dir) }, "andoc-ftp-accept").apply {
-                    isDaemon = true
-                    start()
-                }
-                return port
-            }
-            try {
-                candidate.close()
-            } catch (_: Throwable) {
-            }
+        } catch (t: Throwable) {
+            throw IOException(t.message ?: "无法分配本地端口", t)
         }
-        throw IOException(lastError?.message ?: "无法分配 50000 以上端口")
+        serverSocket = candidate
+        port = candidate.localPort
+        running = true
+        acceptThread = Thread({ acceptLoop(candidate, dir) }, "andoc-ftp-accept").apply {
+            isDaemon = true
+            start()
+        }
+        return port
     }
 
     fun stop() {

@@ -27,6 +27,7 @@ class LiquidGlass extends StatefulWidget {
     this.width,
     this.shadow = true,
     this.sheen = 0.12,
+    this.fillAlpha = 1,
     this.interactive = false,
     this.touchColor,
   });
@@ -41,6 +42,7 @@ class LiquidGlass extends StatefulWidget {
   final double? width;
   final bool shadow;
   final double sheen;
+  final double fillAlpha;
   final bool interactive;
   final Color? touchColor;
 
@@ -62,6 +64,7 @@ class _LiquidGlassState extends State<LiquidGlass> with SingleTickerProviderStat
   Color? _fillTint;
   Color? _fillBase;
   double? _fillTransparency;
+  double? _fillAlpha;
   BoxDecoration? _fillValue;
   ui.ImageFilter? _blurFilter;
   double? _blurSigma;
@@ -170,7 +173,7 @@ class _LiquidGlassState extends State<LiquidGlass> with SingleTickerProviderStat
     final radius = widget.borderRadius;
     final r = _borderRadiusFor(radius);
     final tint = widget.tint ?? OcColors.accent;
-    final fill = _fillDecoration(radius, r, tint);
+    final fill = _fillDecoration(radius, r, tint, widget.fillAlpha);
 
     Widget content = DecoratedBox(
       decoration: fill,
@@ -248,24 +251,27 @@ class _LiquidGlassState extends State<LiquidGlass> with SingleTickerProviderStat
     return content;
   }
 
-  BoxDecoration _fillDecoration(double radiusValue, BorderRadius radius, Color tint) {
+  BoxDecoration _fillDecoration(double radiusValue, BorderRadius radius, Color tint, double fillAlpha) {
     final t = OcGlass.transparency.clamp(0.0, 1.0);
+    final a = fillAlpha.clamp(0.0, 1.0).toDouble();
     final base = widget.backgroundColor;
     if (_fillValue != null &&
         _fillRadius == radiusValue &&
         _fillTint == tint &&
         _fillBase == base &&
-        _fillTransparency == t) {
+        _fillTransparency == t &&
+        _fillAlpha == a) {
       return _fillValue!;
     }
-    final top = 0.035 + 0.20 * t;
-    final mid = 0.012 + 0.055 * t;
-    final lens = 0.02 + 0.11 * t;
+    final top = (0.035 + 0.20 * t) * a;
+    final mid = (0.012 + 0.055 * t) * a;
+    final lens = (0.02 + 0.11 * t) * a;
     Color surface(Color overlay) => base == null ? overlay : Color.alphaBlend(overlay, base);
     _fillRadius = radiusValue;
     _fillTint = tint;
     _fillBase = base;
     _fillTransparency = t;
+    _fillAlpha = a;
     _fillValue = BoxDecoration(
       borderRadius: radius,
       gradient: LinearGradient(

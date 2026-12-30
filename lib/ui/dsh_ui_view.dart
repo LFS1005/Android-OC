@@ -72,6 +72,29 @@ class RichMarkdown extends StatelessWidget {
         copyLabel: trg('复制', 'Copy'),
         copiedLabel: trg('已复制', 'Copied'),
       ),
+      heading: const HeadingStyle(
+        textStyle: TextStyle(color: OcColors.text, fontWeight: FontWeight.w700, height: 1.35),
+        showDivider: false,
+      ),
+      blockQuote: BlockQuoteStyle(
+        barColor: OcColors.accent,
+        backgroundColor: Color(0x0FFFFFFF),
+        textStyle: TextStyle(color: OcColors.muted),
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        margin: EdgeInsets.symmetric(vertical: 4),
+      ),
+      list: const ListStyle(
+        bulletColor: OcColors.muted,
+        markerTextStyle: TextStyle(color: OcColors.text, fontWeight: FontWeight.w600),
+      ),
+      table: TableStyle(
+        borderColor: const Color(0x26FFFFFF),
+        borderWidth: 0.8,
+        borderRadius: const Radius.circular(8),
+        cellPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+        headerBackground: const Color(0x14FFFFFF),
+        headerTextStyle: const TextStyle(color: OcColors.muted, fontWeight: FontWeight.w700, fontSize: 12.5),
+      ),
       link: LinkStyle(color: accent),
       hr: const HrStyle(color: OcColors.rule),
     );

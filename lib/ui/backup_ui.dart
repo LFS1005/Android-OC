@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -12,6 +13,9 @@ import 'liquid_glass.dart';
 import 'qr_scanner_page.dart';
 
 String backupErrorText(BuildContext context, Object error) {
+  if (error is PlatformException) {
+    return backupErrorText(context, BackupException(error.code, error.message));
+  }
   if (error is! BackupException) return '$error';
   return switch (error.code) {
     'not_ready' => context.tr('本机容器尚未初始化，请先启动一次完成解压'),

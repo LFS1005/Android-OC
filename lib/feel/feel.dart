@@ -151,7 +151,8 @@ abstract final class Feel {
     try {
       final probe = await _channel.invokeMapMethod<String, Object?>('probe');
       _nativeHaptics = probe?['haptics'] == true;
-      _fineMotor.value = _nativeHaptics && (probe?['motor'] == 'composed' || probe?['motor'] == 'tuned');
+      _fineMotor.value = _nativeHaptics &&
+          (probe?['motor'] == 'composed' || probe?['motor'] == 'tuned' || probe?['motor'] == 'amplitude');
       if (_nativeHaptics) {
         await _channel.invokeMethod<void>('patterns', {
           for (final h in Haptic.values) h.name: [for (final b in h.beats) b.wire],
