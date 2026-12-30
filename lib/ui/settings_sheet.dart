@@ -142,7 +142,7 @@ class SettingsSheet extends ConsumerWidget {
               ),
               const SizedBox(height: 16),
               const Center(
-                child: Text('And OC 0.1.5 · lean OpenCode client',
+                child: Text('And OC 0.1.6 · lean OpenCode client',
                     style: TextStyle(color: OcColors.muted, fontSize: 11.5)),
               ),
             ],
